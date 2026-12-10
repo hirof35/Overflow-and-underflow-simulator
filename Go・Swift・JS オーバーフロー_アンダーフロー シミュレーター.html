@@ -1,40 +1,78 @@
 <!DOCTYPE html>
-<html lang="ja" class="dark">
+<html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Go / Swift / JS オーバーフロー & アンダーフロー シミュレーター</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'monospace'],
-          },
-          colors: {
-            slate: {
-              850: '#172033',
-              950: '#0b1120',
-            }
-          }
-        }
-      }
-    }
-  </script>
   <style>
-    /* カスタムスクロールバーと微細なアニメーション */
+    /* =========================================================================
+       カラーパレット & デザイントークン (ダークモード開発者テーマ)
+       ========================================================================= */
+    :root {
+      --bg-base: #070b14;
+      --bg-surface: #0f172a;
+      --bg-elevated: #162033;
+      --bg-inset: #090e1a;
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+
+      --accent-indigo: #6366f1;
+      --accent-indigo-hover: #4f46e5;
+      --accent-cyan: #22d3ee;
+      --accent-orange: #fb923c;
+      --accent-amber: #fbbf24;
+      --accent-emerald: #34d399;
+      --accent-rose: #fb7185;
+      --accent-purple: #c084fc;
+
+      --font-sans: "Inter", "Noto Sans JP", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-pill: 9999px;
+      --shadow-card: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    ::selection {
+      background: rgba(99, 102, 241, 0.35);
+      color: #e0e7ff;
+    }
+
+    /* カスタムスクロールバー */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
 
+    /* アニメーション */
     @keyframes pulseFlip {
       0% { transform: scale(1); }
-      50% { transform: scale(1.18); box-shadow: 0 0 12px rgba(99, 102, 241, 0.7); }
+      45% { transform: scale(1.22); box-shadow: 0 0 14px rgba(99, 102, 241, 0.85); }
       100% { transform: scale(1); }
     }
     .bit-flipped {
@@ -43,357 +81,1322 @@
 
     @keyframes shakeError {
       0%, 100% { transform: translateX(0); }
-      20%, 60% { transform: translateX(-5px); }
-      40%, 80% { transform: translateX(5px); }
+      20%, 60% { transform: translateX(-6px); }
+      40%, 80% { transform: translateX(6px); }
     }
     .shake-crash {
-      animation: shakeError 0.4s ease-in-out;
+      animation: shakeError 0.38s ease-in-out;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.3); }
+    }
+
+    /* =========================================================================
+       レイアウト構造
+       ========================================================================= */
+    .app-wrapper {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .header-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #6366f1 0%, #06b6d4 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 6px 16px rgba(99, 102, 241, 0.3);
+      color: #ffffff;
+    }
+
+    .brand-title {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-pill {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.15rem 0.5rem;
+      border-radius: var(--radius-sm);
+      background: rgba(99, 102, 241, 0.14);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+    }
+
+    .brand-subtitle {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .btn-header {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.5rem 0.85rem;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      flex-shrink: 0;
+    }
+    .btn-header:hover {
+      background: #1e293b;
+      border-color: var(--accent-indigo);
+    }
+
+    .main-container {
+      flex: 1;
+      width: 100%;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 1.5rem 1.25rem 2.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* =========================================================================
+       言語選択タブバー
+       ========================================================================= */
+    .lang-tabs-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.65rem;
+      padding: 0.45rem;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+    }
+
+    .lang-tab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      padding: 0.75rem 0.9rem;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+    }
+
+    .lang-tab:hover {
+      background: rgba(30, 41, 59, 0.55);
+      color: var(--text-primary);
+    }
+
+    .lang-tab.active {
+      background: var(--bg-elevated);
+      border-color: rgba(99, 102, 241, 0.6);
+      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.15);
+      color: var(--text-primary);
+    }
+
+    .lang-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 0.75rem;
+      flex-shrink: 0;
+    }
+    .lang-badge.go { background: rgba(34, 211, 238, 0.15); color: var(--accent-cyan); border: 1px solid rgba(34, 211, 238, 0.35); }
+    .lang-badge.swift { background: rgba(251, 146, 60, 0.15); color: var(--accent-orange); border: 1px solid rgba(251, 146, 60, 0.35); }
+    .lang-badge.js { background: rgba(251, 191, 36, 0.15); color: var(--accent-amber); border: 1px solid rgba(251, 191, 36, 0.35); }
+
+    .lang-tab-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+    .lang-tab-sub {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    /* =========================================================================
+       2カラムメイングリッド
+       ========================================================================= */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.5rem;
+      align-items: start;
+    }
+
+    @media (min-width: 1024px) {
+      .workspace-grid {
+        grid-template-columns: 5fr 7fr;
+      }
+    }
+
+    .col-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    /* =========================================================================
+       カードコンポーネント
+       ========================================================================= */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 1.25rem;
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.25s ease;
+    }
+
+    .card.border-overflow { border-color: rgba(251, 191, 36, 0.55); }
+    .card.border-underflow { border-color: rgba(34, 211, 238, 0.55); }
+    .card.border-precision { border-color: rgba(192, 132, 252, 0.55); }
+    .card.border-crash { border-color: rgba(251, 113, 133, 0.75); }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .card-title {
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .dot-indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-indigo);
+    }
+
+    .pill-tag {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 0.2rem 0.65rem;
+      border-radius: var(--radius-pill);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-strong);
+    }
+
+    /* =========================================================================
+       データ型選択 & Swift演算子モード
+       ========================================================================= */
+    .type-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .type-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.65rem 0.8rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      text-align: left;
+    }
+
+    .type-btn:hover {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+
+    .type-btn.active {
+      background: rgba(99, 102, 241, 0.18);
+      border-color: rgba(99, 102, 241, 0.65);
+      color: #c7d2fe;
+    }
+
+    .type-bit-tag {
+      font-size: 0.68rem;
+      opacity: 0.65;
+    }
+
+    .swift-mode-box {
+      padding-top: 0.9rem;
+      margin-bottom: 1rem;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .swift-mode-label {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    .swift-mode-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.5rem;
+    }
+
+    .swift-op-btn {
+      padding: 0.6rem 0.75rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .swift-op-btn:hover {
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+    }
+
+    .swift-op-btn.active {
+      background: rgba(251, 146, 60, 0.18);
+      border-color: rgba(251, 146, 60, 0.65);
+      color: #fed7aa;
+    }
+
+    .swift-op-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .swift-op-sub {
+      font-size: 0.68rem;
+      opacity: 0.8;
+      font-family: var(--font-sans);
+      margin-top: 0.15rem;
+    }
+
+    .spec-box {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 0.8rem 0.9rem;
+      font-size: 0.78rem;
+    }
+
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: var(--font-mono);
+      margin-bottom: 0.35rem;
+    }
+    .spec-row span:first-child { color: var(--text-muted); }
+    .spec-row span:last-child { color: var(--text-primary); font-weight: 600; word-break: break-all; text-align: right; }
+
+    .spec-desc {
+      margin-top: 0.5rem;
+      padding-top: 0.5rem;
+      border-top: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      line-height: 1.55;
+      font-size: 0.76rem;
+    }
+
+    /* =========================================================================
+       プリセット & 算術操作ボタン
+       ========================================================================= */
+    .section-kicker {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.6rem;
+    }
+
+    .preset-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 1.15rem;
+    }
+
+    .preset-btn {
+      padding: 0.42rem 0.7rem;
+      border-radius: var(--radius-sm);
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .preset-btn:hover {
+      background: var(--bg-elevated);
+      border-color: var(--accent-indigo);
+      color: var(--text-primary);
+    }
+
+    .op-section {
+      padding-top: 1rem;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .op-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .op-btn {
+      padding: 0.65rem 0.4rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .op-btn:hover:not(:disabled) {
+      background: #23314d;
+      transform: translateY(-1px);
+    }
+    .op-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    .op-btn.primary {
+      background: var(--accent-indigo);
+      border-color: var(--accent-indigo);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+    }
+    .op-btn.primary:hover:not(:disabled) {
+      background: var(--accent-indigo-hover);
+    }
+
+    .op-btn:disabled,
+    .custom-op-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .custom-delta-row {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .delta-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 0.55rem 0.75rem;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    .delta-input:focus {
+      border-color: var(--accent-indigo);
+    }
+
+    .custom-op-btn {
+      padding: 0.55rem 0.75rem;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .custom-op-btn:hover:not(:disabled) {
+      background: #23314d;
+      color: var(--text-primary);
+    }
+
+    .reset-row {
+      margin-top: 0.9rem;
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .btn-text-reset {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0.25rem 0.4rem;
+      border-radius: var(--radius-sm);
+      transition: color 0.15s ease;
+    }
+    .btn-text-reset:hover {
+      color: var(--text-primary);
+    }
+
+    /* =========================================================================
+       ステータス & メイン数値ディスプレイ
+       ========================================================================= */
+    .status-top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+    }
+
+    .status-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.28rem 0.75rem;
+      border-radius: var(--radius-pill);
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .status-badge.normal {
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--accent-emerald);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+    .status-badge.normal .status-dot { background: var(--accent-emerald); }
+
+    .status-badge.overflow {
+      background: rgba(251, 191, 36, 0.18);
+      color: var(--accent-amber);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+    }
+    .status-badge.overflow .status-dot { background: var(--accent-amber); animation: pulseDot 1s infinite; }
+
+    .status-badge.underflow {
+      background: rgba(34, 211, 238, 0.18);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(34, 211, 238, 0.45);
+    }
+    .status-badge.underflow .status-dot { background: var(--accent-cyan); animation: pulseDot 1s infinite; }
+
+    .status-badge.precision_loss {
+      background: rgba(192, 132, 252, 0.18);
+      color: var(--accent-purple);
+      border: 1px solid rgba(192, 132, 252, 0.45);
+    }
+    .status-badge.precision_loss .status-dot { background: var(--accent-purple); animation: pulseDot 1s infinite; }
+
+    .status-badge.crash {
+      background: rgba(251, 113, 133, 0.2);
+      color: var(--accent-rose);
+      border: 1px solid rgba(251, 113, 133, 0.55);
+    }
+    .status-badge.crash .status-dot { background: var(--accent-rose); animation: pulseDot 0.8s infinite; }
+
+    .last-op-label {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .btn-recover {
+      padding: 0.38rem 0.75rem;
+      border-radius: var(--radius-sm);
+      background: #e11d48;
+      border: none;
+      color: #ffffff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(225, 29, 72, 0.35);
+      transition: background 0.15s ease;
+    }
+    .btn-recover:hover {
+      background: #be123c;
+    }
+
+    .decimal-panel {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 0.95rem 1.1rem;
+      margin-bottom: 0.85rem;
+    }
+
+    .decimal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.73rem;
+      color: var(--text-muted);
+      margin-bottom: 0.35rem;
+    }
+
+    .math-ideal {
+      font-family: var(--font-mono);
+      color: var(--text-dim);
+    }
+
+    .decimal-value {
+      font-family: var(--font-mono);
+      font-size: 1.85rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      word-break: break-all;
+      line-height: 1.25;
+    }
+    .decimal-value.crashed {
+      font-size: 1.3rem;
+      color: var(--accent-rose);
+    }
+
+    .sub-metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.75rem;
+      margin-bottom: 0.9rem;
+    }
+    @media (min-width: 640px) {
+      .sub-metrics-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .sub-metric-box {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 0.7rem 0.85rem;
+    }
+
+    .sub-metric-label {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-bottom: 0.2rem;
+    }
+
+    .sub-metric-hex {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: #67e8f9;
+      word-break: break-all;
+    }
+
+    .sub-metric-history {
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .explanation-box {
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 0.85rem 1rem;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      line-height: 1.6;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .explanation-box.trap-alert {
+      background: rgba(225, 29, 72, 0.12);
+      border-color: rgba(251, 113, 133, 0.45);
+      color: #fecdd3;
+    }
+
+    /* =========================================================================
+       ビットレベル ビジュアライザー
+       ========================================================================= */
+    .bit-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+    }
+    .swatch-sign { background: rgba(244, 63, 94, 0.35); border: 1px solid #fb7185; }
+    .swatch-exp { background: rgba(245, 158, 11, 0.35); border: 1px solid #fbbf24; }
+    .swatch-mant { background: rgba(6, 182, 212, 0.35); border: 1px solid #22d3ee; }
+    .swatch-one { background: rgba(99, 102, 241, 0.38); border: 1px solid #818cf8; }
+    .swatch-zero { background: var(--bg-elevated); border: 1px solid var(--border-strong); }
+
+    .bit-canvas {
+      background: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 0.9rem;
+      overflow-x: auto;
+    }
+
+    .bit-group-title {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      margin-bottom: 0.4rem;
+    }
+
+    .bit-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .bit-nibble-gap {
+      margin-left: 8px;
+    }
+
+    .bit-cell-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .bit-cell {
+      width: 28px;
+      height: 32px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 700;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-dim);
+      user-select: none;
+    }
+
+    .bit-cell.fp {
+      width: 22px;
+      height: 26px;
+      font-size: 0.72rem;
+      border-radius: 5px;
+    }
+
+    .bit-cell.int-one {
+      background: rgba(99, 102, 241, 0.3);
+      border-color: #818cf8;
+      color: #e0e7ff;
+    }
+    .bit-cell.msb-one {
+      background: rgba(244, 63, 94, 0.32);
+      border-color: #fb7185;
+      color: #ffe4e6;
+    }
+    .bit-cell.msb-zero {
+      background: rgba(136, 19, 55, 0.25);
+      border-color: rgba(251, 113, 133, 0.45);
+      color: var(--text-secondary);
+    }
+
+    .bit-cell.fp-sign-one { background: rgba(244, 63, 94, 0.35); border-color: #fb7185; color: #ffe4e6; }
+    .bit-cell.fp-sign-zero { background: rgba(136, 19, 55, 0.22); border-color: rgba(251, 113, 133, 0.4); color: var(--text-muted); }
+    .bit-cell.fp-exp-one { background: rgba(245, 158, 11, 0.32); border-color: #fbbf24; color: #fef3c7; }
+    .bit-cell.fp-exp-zero { background: rgba(120, 53, 15, 0.2); border-color: rgba(251, 191, 36, 0.35); color: var(--text-muted); }
+    .bit-cell.fp-mant-one { background: rgba(6, 182, 212, 0.26); border-color: rgba(34, 211, 238, 0.7); color: #cffafe; }
+
+    .bit-pos-label {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .carry-banner {
+      margin-top: 0.7rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+
+    .carry-pill {
+      padding: 0.15rem 0.45rem;
+      border-radius: 5px;
+      background: rgba(251, 191, 36, 0.18);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      color: var(--accent-amber);
+      font-weight: 700;
+      font-size: 0.68rem;
+      flex-shrink: 0;
+    }
+
+    .crash-bit-placeholder {
+      padding: 1.5rem 0.75rem;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--accent-rose);
+    }
+
+    /* =========================================================================
+       ライブコード & コンソール出力カード
+       ========================================================================= */
+    .code-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow-card);
+    }
+
+    .code-toolbar {
+      padding: 0.7rem 1rem;
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .window-dots {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .w-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .w-dot.r { background: #f43f5e; }
+    .w-dot.y { background: #f59e0b; }
+    .w-dot.g { background: #10b981; }
+
+    .code-filename {
+      margin-left: 0.5rem;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .btn-copy {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: var(--radius-sm);
+      background: rgba(51, 65, 85, 0.7);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn-copy:hover {
+      background: #475569;
+    }
+
+    .code-body {
+      padding: 1rem;
+      background: var(--bg-inset);
+      overflow-x: auto;
+    }
+
+    .code-pre {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      line-height: 1.6;
+      color: #e2e8f0;
+      white-space: pre;
+    }
+
+    .console-body {
+      padding: 0.8rem 1rem;
+      background: #0b1324;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .console-title {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.3rem;
+    }
+
+    .console-pre {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      line-height: 1.5;
+      color: var(--accent-emerald);
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .console-pre.error {
+      color: var(--accent-rose);
+    }
+
+    /* =========================================================================
+       3言語仕様比較モーダル
+       ========================================================================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(4, 7, 15, 0.82);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-dialog {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      width: 100%;
+      max-width: 920px;
+      max-height: 86vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85);
+      overflow: hidden;
+    }
+
+    .modal-header {
+      padding: 1rem 1.35rem;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .modal-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .btn-modal-close {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 0.35rem;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-modal-close:hover {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+
+    .modal-body {
+      padding: 1.25rem 1.35rem;
+      overflow-y: auto;
+    }
+
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.8rem;
+    }
+
+    .compare-table th {
+      padding: 0.75rem 0.75rem;
+      border-bottom: 1px solid var(--border-strong);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+    }
+    .compare-table th.col-go { color: var(--accent-cyan); }
+    .compare-table th.col-swift { color: var(--accent-orange); }
+    .compare-table th.col-js { color: var(--accent-amber); }
+
+    .compare-table td {
+      padding: 0.85rem 0.75rem;
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      vertical-align: top;
+      line-height: 1.55;
+    }
+
+    .compare-table code {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      background: var(--bg-inset);
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      border: 1px solid var(--border-subtle);
+      color: #e2e8f0;
+    }
+
+    .hidden { display: none !important; }
+
+    /* レスポンシブ調整 */
+    @media (max-width: 640px) {
+      .lang-tab {
+        flex-direction: column;
+        gap: 0.35rem;
+        padding: 0.6rem 0.4rem;
+        text-align: center;
+      }
+      .lang-tab-sub { display: none; }
+      .brand-subtitle, .brand-pill { display: none; }
+      .decimal-value { font-size: 1.5rem; }
     }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
-
-  <!-- ヘッダー -->
-  <header class="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
-          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
-          </svg>
-        </div>
-        <div>
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
-            オーバーフロー & アンダーフロー シミュレーター
-            <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              Go / Swift / JS
-            </span>
-          </h1>
-          <p class="text-xs text-slate-400 hidden sm:block">言語仕様ごとの数値境界・ビット反転・ランタイムトラップ・IEEE 754 挙動比較</p>
-        </div>
-      </div>
-
-      <!-- 言語比較クイックガイドモーダルボタン -->
-      <button id="btnCompareModal" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition flex items-center gap-1.5 shrink-0">
-        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-        </svg>
-        <span>3言語仕様比較表</span>
-      </button>
-    </div>
-  </header>
-
-  <!-- メインコンテンツ -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-
-    <!-- 言語選択タブ -->
-    <section class="grid grid-cols-3 gap-2 sm:gap-4 p-1.5 bg-slate-900 rounded-2xl border border-slate-800">
-      <button data-lang="go" class="lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all">
-        <span class="w-7 h-7 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center font-mono font-bold text-xs border border-cyan-500/30">Go</span>
-        <div class="text-center sm:text-left">
-          <div class="text-slate-100">Go (Golang)</div>
-          <div class="text-[11px] text-slate-400 hidden md:block">暗黙的ラップアラウンド (2の補数)</div>
-        </div>
-      </button>
-
-      <button data-lang="swift" class="lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all">
-        <span class="w-7 h-7 rounded-lg bg-orange-500/15 text-orange-400 flex items-center justify-center font-mono font-bold text-xs border border-orange-500/30">Sw</span>
-        <div class="text-center sm:text-left">
-          <div class="text-slate-100">Swift</div>
-          <div class="text-[11px] text-slate-400 hidden md:block">実行時トラップ / 明示的 &+ 演算子</div>
-        </div>
-      </button>
-
-      <button data-lang="js" class="lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all">
-        <span class="w-7 h-7 rounded-lg bg-amber-400/15 text-amber-300 flex items-center justify-center font-mono font-bold text-xs border border-amber-400/30">JS</span>
-        <div class="text-center sm:text-left">
-          <div class="text-slate-100">JavaScript</div>
-          <div class="text-[11px] text-slate-400 hidden md:block">IEEE 754 精度落ち / Inf / BigInt</div>
-        </div>
-      </button>
-    </section>
-
-    <!-- コントロール & ビジュアライザー 2カラムレイアウト -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-      <!-- 左カラム: データ型選択 & 操作コントロール (5カラム) -->
-      <div class="lg:col-span-5 space-y-6">
-
-        <!-- データ型 & 演算モード選択カード -->
-        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold text-slate-200 flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
-              データ型と演算モード
-            </h2>
-            <span id="typeBadge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-              8-bit Signed
-            </span>
+<body>
+  <div class="app-wrapper">
+    <!-- ヘッダー -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+            </svg>
           </div>
-
-          <!-- 型ボタンコンテナ -->
-          <div id="typeSelectorContainer" class="grid grid-cols-2 gap-2"></div>
-
-          <!-- Swift専用演算子トグル -->
-          <div id="swiftOperatorPanel" class="hidden pt-2 border-t border-slate-800/80 space-y-2">
-            <label class="text-xs font-medium text-slate-400 block">Swift 算術演算子モード:</label>
-            <div class="grid grid-cols-2 gap-2">
-              <button data-op-mode="standard" class="swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition">
-                <div class="font-bold">標準 (+, -, *)</div>
-                <div class="text-[11px] opacity-75">境界超過でランタイム停止</div>
-              </button>
-              <button data-op-mode="wrapping" class="swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition">
-                <div class="font-bold">オーバーフロー (&+, &-, &*)</div>
-                <div class="text-[11px] opacity-75">ビット折り返しを許可</div>
-              </button>
-            </div>
-          </div>
-
-          <!-- 型の範囲情報 -->
-          <div class="bg-slate-950/70 rounded-xl p-3 border border-slate-800/80 text-xs space-y-1.5 font-mono">
-            <div class="flex justify-between">
-              <span class="text-slate-400">最小値 (Min):</span>
-              <span id="infoMin" class="text-slate-200">-128</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-slate-400">最大値 (Max):</span>
-              <span id="infoMax" class="text-slate-200">127</span>
-            </div>
-            <div class="pt-1 border-t border-slate-800/60 text-slate-400 font-sans leading-relaxed" id="infoDesc">
-              符号付き8ビット整数。127に1を足すと最上位ビット(符号ビット)が立ち、-128にラップアラウンドします。
-            </div>
-          </div>
-        </div>
-
-        <!-- 境界プリセット & 算術操作カード -->
-        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-5">
           <div>
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">境界値クイックプリセット</h3>
-            <div id="presetContainer" class="flex flex-wrap gap-2"></div>
+            <h1 class="brand-title">
+              オーバーフロー & アンダーフロー シミュレーター
+              <span class="brand-pill">Go / Swift / JS</span>
+            </h1>
+            <p class="brand-subtitle">言語仕様ごとの数値境界・2の補数ビット反転・ランタイムトラップ・IEEE 754 挙動比較</p>
           </div>
+        </div>
 
-          <div class="border-t border-slate-800/80 pt-4">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">ステップ演算実行</h3>
-            <div class="grid grid-cols-4 gap-2 mb-3">
-              <button data-action="sub1" class="op-btn py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-100 font-mono font-semibold text-sm border border-slate-700 transition">
-                - 1
+        <button id="btnOpenModal" class="btn-header" type="button">
+          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+          </svg>
+          <span>3言語仕様比較表</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="main-container">
+      <!-- 言語タブ -->
+      <nav id="languageTabs" class="lang-tabs-bar" aria-label="プログラミング言語選択"></nav>
+
+      <!-- ワークスペース 2カラム -->
+      <div class="workspace-grid">
+        <!-- 左カラム: 型設定・プリセット・算術操作 -->
+        <div class="col-stack">
+          <section class="card">
+            <div class="card-header">
+              <h2 class="card-title">
+                <span class="dot-indicator"></span>
+                データ型と演算モード
+              </h2>
+              <span id="typeBadge" class="pill-tag">8-bit Signed</span>
+            </div>
+
+            <div id="typeTabs" class="type-grid"></div>
+
+            <!-- Swift専用演算子トグル -->
+            <div id="swiftOperatorPanel" class="swift-mode-box hidden">
+              <span class="swift-mode-label">Swift 算術演算子モード:</span>
+              <div class="swift-mode-grid">
+                <button type="button" data-op-mode="standard" class="swift-op-btn">
+                  <div class="swift-op-title">標準 (+, -, *)</div>
+                  <div class="swift-op-sub">境界超過でランタイム停止</div>
+                </button>
+                <button type="button" data-op-mode="wrapping" class="swift-op-btn">
+                  <div class="swift-op-title">オーバーフロー (&+, &-, &*)</div>
+                  <div class="swift-op-sub">2の補数でビット折り返し</div>
+                </button>
+              </div>
+            </div>
+
+            <div class="spec-box">
+              <div class="spec-row">
+                <span>最小値 (Min):</span>
+                <span id="infoMin">-128</span>
+              </div>
+              <div class="spec-row">
+                <span>最大値 (Max):</span>
+                <span id="infoMax">127</span>
+              </div>
+              <p id="infoDesc" class="spec-desc"></p>
+            </div>
+          </section>
+
+          <section class="card">
+            <div>
+              <h3 class="section-kicker">境界値クイックプリセット</h3>
+              <div id="presetContainer" class="preset-wrap"></div>
+            </div>
+
+            <div class="op-section">
+              <h3 class="section-kicker">ステップ演算実行</h3>
+              <div class="op-grid">
+                <button type="button" data-op="sub1" class="op-btn">- 1</button>
+                <button type="button" data-op="add1" class="op-btn primary">+ 1</button>
+                <button type="button" data-op="div2" class="op-btn">÷ 2</button>
+                <button type="button" data-op="mul2" class="op-btn">× 2</button>
+              </div>
+
+              <div class="custom-delta-row">
+                <input type="text" id="customDeltaInput" class="delta-input" value="10" placeholder="任意の整数/小数 (例: 10)">
+                <button type="button" id="btnCustomSub" class="custom-op-btn">- N</button>
+                <button type="button" id="btnCustomAdd" class="custom-op-btn">+ N</button>
+              </div>
+            </div>
+
+            <div class="reset-row">
+              <button type="button" id="btnReset" class="btn-text-reset">
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>初期値にリセット</span>
               </button>
-              <button data-action="add1" class="op-btn py-2.5 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-mono font-semibold text-sm shadow-lg shadow-indigo-600/20 transition">
-                + 1
-              </button>
-              <button data-action="div2" class="op-btn py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-100 font-mono font-semibold text-sm border border-slate-700 transition">
-                ÷ 2
-              </button>
-              <button data-action="mul2" class="op-btn py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-100 font-mono font-semibold text-sm border border-slate-700 transition">
-                × 2
+            </div>
+          </section>
+        </div>
+
+        <!-- 右カラム: 値・ビットビジュアライザー・生成コード -->
+        <div class="col-stack">
+          <section id="statusCard" class="card">
+            <div class="status-top-bar">
+              <div class="status-left">
+                <span id="statusBadge" class="status-badge normal">
+                  <span class="status-dot"></span>
+                  正常 (Normal)
+                </span>
+                <span id="lastOpLabel" class="last-op-label">初期状態</span>
+              </div>
+
+              <button type="button" id="btnRecoverCrash" class="btn-recover hidden">
+                プロセス再起動 (リセット)
               </button>
             </div>
 
-            <!-- カスタム値加算/減算 -->
-            <div class="flex items-center gap-2">
-              <input type="text" id="customDeltaInput" value="10" placeholder="任意の数値 (例: 10)" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-slate-100 focus:outline-none focus:border-indigo-500">
-              <button id="btnCustomSub" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs font-semibold border border-slate-700 transition">
-                - N
-              </button>
-              <button id="btnCustomAdd" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs font-semibold border border-slate-700 transition">
-                + N
+            <div class="decimal-panel">
+              <div class="decimal-header">
+                <span>現在の値 (10進数 / Decimal)</span>
+                <span id="mathIdealLabel" class="math-ideal"></span>
+              </div>
+              <div id="decimalDisplay" class="decimal-value">126</div>
+            </div>
+
+            <div class="sub-metrics-grid">
+              <div class="sub-metric-box">
+                <div class="sub-metric-label">16進数 / バイナリ表現 (Hex)</div>
+                <div id="hexDisplay" class="sub-metric-hex">0x7E</div>
+              </div>
+              <div class="sub-metric-box">
+                <div class="sub-metric-label">直前の演算履歴</div>
+                <div id="historyDisplay" class="sub-metric-history">-</div>
+              </div>
+            </div>
+
+            <div id="explanationBox" class="explanation-box">
+              <span id="explanationText"></span>
+              <button type="button" id="btnInlineReset" class="btn-recover hidden">状態をリセット</button>
+            </div>
+          </section>
+
+          <!-- ビットビジュアライザー -->
+          <section class="card">
+            <div class="card-header">
+              <h3 class="card-title">
+                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="color: #818cf8;">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+                </svg>
+                <span>メモリ・ビット表現 (Bit-Level Visualizer)</span>
+              </h3>
+              <div id="bitLegend" class="bit-legend"></div>
+            </div>
+
+            <div id="bitVisualizerContainer" class="bit-canvas"></div>
+
+            <div id="carryNote" class="carry-banner hidden">
+              <span class="carry-pill">CARRY / BOUNDARY</span>
+              <span id="carryNoteText"></span>
+            </div>
+          </section>
+
+          <!-- 生成コード & 標準出力 -->
+          <section class="code-card">
+            <div class="code-toolbar">
+              <div style="display: flex; align-items: center;">
+                <div class="window-dots" aria-hidden="true">
+                  <span class="w-dot r"></span>
+                  <span class="w-dot y"></span>
+                  <span class="w-dot g"></span>
+                </div>
+                <span id="codeFilename" class="code-filename">main.go</span>
+              </div>
+              <button type="button" id="btnCopyCode" class="btn-copy">
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                <span id="copyBtnText">コードをコピー</span>
               </button>
             </div>
-          </div>
 
-          <!-- リセット / クラッシュ復旧ボタン -->
-          <div class="pt-1 flex justify-end">
-            <button id="btnReset" class="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-              初期値にリセット
-            </button>
-          </div>
+            <div class="code-body">
+              <pre id="codeBlock" class="code-pre"></pre>
+            </div>
+
+            <div class="console-body">
+              <div class="console-title">標準出力 / ランタイム挙動 (Console Output)</div>
+              <pre id="consoleOutput" class="console-pre"></pre>
+            </div>
+          </section>
         </div>
       </div>
-
-      <!-- 右カラム: ステータス表示・ビットビジュアライザー・生成コード (7カラム) -->
-      <div class="lg:col-span-7 space-y-6">
-
-        <!-- 現在の値 & 状態フィードバックカード -->
-        <div id="statusCard" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl transition-colors duration-300">
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div class="flex items-center gap-2.5">
-              <span id="statusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                正常 (Normal)
-              </span>
-              <span id="lastOpLabel" class="text-xs font-mono text-slate-400">初期状態</span>
-            </div>
-
-            <!-- Swiftトラップ時の復旧アクション -->
-            <button id="btnRecoverCrash" class="hidden px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold shadow-lg shadow-rose-500/20 transition">
-              プロセス再起動 (リセット)
-            </button>
-          </div>
-
-          <!-- メイン数値ディスプレイ (10進数) -->
-          <div class="bg-slate-950/80 border border-slate-800/90 rounded-xl p-4 mb-4">
-            <div class="text-xs text-slate-400 mb-1 flex justify-between">
-              <span>現在の値 (10進数 / Decimal)</span>
-              <span id="mathIdealLabel" class="font-mono text-slate-500"></span>
-            </div>
-            <div id="decimalDisplay" class="text-2xl sm:text-4xl font-mono font-bold text-white break-all tracking-tight">
-              127
-            </div>
-          </div>
-
-          <!-- 16進数 & 解説メッセージ -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-              <div class="text-[11px] text-slate-400 mb-0.5">16進数表現 (Hexadecimal)</div>
-              <div id="hexDisplay" class="text-sm sm:text-base font-mono font-semibold text-cyan-300 break-all">
-                0x7F
-              </div>
-            </div>
-            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-              <div class="text-[11px] text-slate-400 mb-0.5">直前の演算履歴</div>
-              <div id="historyDisplay" class="text-sm font-mono text-slate-300 truncate">
-                -
-              </div>
-            </div>
-          </div>
-
-          <!-- 挙動の詳細解説ボックス -->
-          <div id="explanationBox" class="p-3.5 rounded-xl bg-slate-800/50 border border-slate-700/60 text-xs sm:text-sm text-slate-200 leading-relaxed flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <span id="explanationText">現在の値は型の有効範囲内に収まっています。境界値付近で加算・減算を試してください。</span>
-            <button id="btnInlineReset" class="hidden shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow transition">
-              状態をリセット
-            </button>
-          </div>
-        </div>
-
-        <!-- ビットレベル ビジュアライザー -->
-        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2">
-              <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
-              </svg>
-              メモリ・ビット表現 (Bit-Level Visualizer)
-            </h3>
-            <div id="bitLegend" class="flex items-center gap-3 text-[11px] text-slate-400">
-              <!-- JSで動的に凡例を挿入 -->
-            </div>
-          </div>
-
-          <!-- ビットグリッド描画領域 -->
-          <div id="bitVisualizerContainer" class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 overflow-x-auto">
-            <!-- JSでビットセルを生成 -->
-          </div>
-
-          <div id="carryNote" class="text-xs text-slate-400 font-mono flex items-center gap-2 hidden">
-            <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold">CARRY / OVERFLOW</span>
-            <span id="carryNoteText">最上位ビットからの桁あふれ(キャリーアウト)が発生しました。</span>
-          </div>
-        </div>
-
-        <!-- ライブコードスニペット & 実行出力 -->
-        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-          <div class="px-5 py-3 bg-slate-800/60 border-b border-slate-800 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <div class="flex gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80"></span>
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></span>
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80"></span>
-              </div>
-              <span id="codeFilename" class="ml-2 text-xs font-mono text-slate-300">main.go</span>
-            </div>
-            <button id="btnCopyCode" class="px-2.5 py-1 rounded-lg bg-slate-700/70 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-              </svg>
-              <span id="copyBtnText">コードをコピー</span>
-            </button>
-          </div>
-
-          <div class="p-4 bg-slate-950 font-mono text-xs sm:text-sm overflow-x-auto">
-            <pre id="codeBlock" class="text-slate-200 leading-relaxed"></pre>
-          </div>
-
-          <!-- 実行コンソール出力 -->
-          <div class="px-5 py-3 bg-slate-900 border-t border-slate-800/90">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">標準出力 / ランタイム挙動 (Console Output)</div>
-            <pre id="consoleOutput" class="font-mono text-xs text-emerald-400 whitespace-pre-wrap"></pre>
-          </div>
-        </div>
-
-      </div>
-    </div>
-  </main>
+    </main>
+  </div>
 
   <!-- 3言語仕様比較モーダル -->
-  <div id="compareModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-        <h3 class="text-base sm:text-lg font-bold text-white">Go / Swift / JavaScript 数値オーバーフロー・アンダーフロー仕様比較</h3>
-        <button id="btnCloseModal" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+  <div id="compareModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modalHeading" class="modal-title">Go / Swift / JavaScript 数値オーバーフロー・アンダーフロー仕様比較</h3>
+        <button type="button" id="btnCloseModal" class="btn-modal-close" aria-label="閉じる">
+          <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
-      <div class="p-6 overflow-y-auto space-y-4 text-sm">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse">
-            <thead>
-              <tr class="border-b border-slate-700 text-slate-300 text-xs uppercase">
-                <th class="py-3 px-3">比較項目</th>
-                <th class="py-3 px-3 text-cyan-400">Go (Golang)</th>
-                <th class="py-3 px-3 text-orange-400">Swift</th>
-                <th class="py-3 px-3 text-amber-300">JavaScript</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800 text-slate-300 text-xs sm:text-sm">
-              <tr>
-                <td class="py-3 px-3 font-semibold text-slate-200">整数オーバーフロー<br><span class="text-xs text-slate-400">(例: 127 + 1 in int8)</span></td>
-                <td class="py-3 px-3"><span class="text-amber-300 font-semibold">ラップアラウンド (-128)</span><br>実行時エラーにならず2の補数で折り返す（定数式のみコンパイルエラー）。</td>
-                <td class="py-3 px-3"><span class="text-rose-400 font-semibold">実行時クラッシュ (Trap)</span><br>安全のため即座に停止。折り返すには <code class="bg-slate-800 px-1 rounded">&+</code> を使う。</td>
-                <td class="py-3 px-3"><span class="text-purple-400 font-semibold">精度落ち / BigInt拡張</span><br>通常のNumberは浮動小数点のため <code class="bg-slate-800 px-1 rounded">2^53-1</code> 超で下位ビットが丸められる。</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-3 font-semibold text-slate-200">符号なしアンダーフロー<br><span class="text-xs text-slate-400">(例: 0 - 1 in uint8)</span></td>
-                <td class="py-3 px-3">最大値 (<code class="bg-slate-800 px-1 rounded">255</code>) へラップアラウンド。</td>
-                <td class="py-3 px-3">標準 <code class="bg-slate-800 px-1 rounded">-</code> はクラッシュ。<code class="bg-slate-800 px-1 rounded">&-</code> で <code class="bg-slate-800 px-1 rounded">255</code> へ折り返し。</td>
-                <td class="py-3 px-3">負の数値 (<code class="bg-slate-800 px-1 rounded">-1</code>) になる（TypedArray <code class="bg-slate-800 px-1 rounded">Uint8Array</code> のみラップアラウンド）。</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-3 font-semibold text-slate-200">浮動小数点オーバーフロー<br><span class="text-xs text-slate-400">(IEEE 754 倍精度)</span></td>
-                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">+Inf</code> / <code class="bg-slate-800 px-1 rounded">-Inf</code> になる（クラッシュしない）。</td>
-                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">Double.infinity</code> (<code class="bg-slate-800 px-1 rounded">inf</code>) になる。</td>
-                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">Infinity</code> / <code class="bg-slate-800 px-1 rounded">-Infinity</code> になる。</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-3 font-semibold text-slate-200">浮動小数点アンダーフロー<br><span class="text-xs text-slate-400">(最小正数より小さい値)</span></td>
-                <td class="py-3 px-3">非正規化数を経て <code class="bg-slate-800 px-1 rounded">0.0</code> にフラッシュ。</td>
-                <td class="py-3 px-3">非正規化数を経て <code class="bg-slate-800 px-1 rounded">0.0</code> になる。</td>
-                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">Number.MIN_VALUE</code> (5e-324) を <code class="bg-slate-800 px-1 rounded">/ 2</code> すると <code class="bg-slate-800 px-1 rounded">0</code> になる。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <div id="compareTableContainer" class="modal-body"></div>
     </div>
   </div>
 
   <script>
-    /**
-     * Go / Swift / JavaScript オーバーフロー・アンダーフローシミュレーター
-     * 各言語の型システムとビット演算・IEEE 754仕様を忠実にエミュレートします。
-     */
+    'use strict';
 
     // =========================================================================
-    // 1. 言語およびデータ型定義
+    // 1. 言語・データ型仕様マスター定義
     // =========================================================================
     const CONFIG = {
       go: {
         name: 'Go',
+        short: 'Go',
+        subtitle: '暗黙的ラップアラウンド (2の補数)',
         filename: 'main.go',
         types: {
           int8: {
@@ -405,16 +1408,16 @@
             min: -128n,
             max: 127n,
             initial: 126n,
-            desc: '符号付き8ビット整数 (-128 〜 127)。Goでは実行時の整数オーバーフローはエラーにならず、2の補数表現に従って静かにラップアラウンドします。',
+            desc: '符号付き8ビット整数 (-128 〜 127)。Goでは実行時の整数オーバーフローはエラーにならず、2の補数表現に従って静かにラップアラウンドします（定数式のみコンパイルエラー）。',
             presets: [
               { label: '最大値 (127)', val: 127n },
               { label: '最大値-1 (126)', val: 126n },
               { label: 'ゼロ (0)', val: 0n },
-              { label: '最小値 (-128)', val: -128n },
+              { label: '最小値 (-128)', val: -128n }
             ]
           },
           uint8: {
-            label: 'uint8 (byte)',
+            label: 'uint8',
             badge: '8-bit Unsigned',
             kind: 'int',
             bits: 8,
@@ -427,11 +1430,11 @@
               { label: '最大値 (255)', val: 255n },
               { label: '最大値-1 (254)', val: 254n },
               { label: '1', val: 1n },
-              { label: '最小値 (0)', val: 0n },
+              { label: '最小値 (0)', val: 0n }
             ]
           },
           int32: {
-            label: 'int32 (rune)',
+            label: 'int32',
             badge: '32-bit Signed',
             kind: 'int',
             bits: 32,
@@ -443,7 +1446,7 @@
             presets: [
               { label: '最大値 (2³¹-1)', val: 2147483647n },
               { label: 'ゼロ (0)', val: 0n },
-              { label: '最小値 (-2³¹)', val: -2147483648n },
+              { label: '最小値 (-2³¹)', val: -2147483648n }
             ]
           },
           float64: {
@@ -453,19 +1456,21 @@
             bits: 64,
             min: -Number.MAX_VALUE,
             max: Number.MAX_VALUE,
-            initial: 1.7976931348623157e+308,
-            desc: 'IEEE 754 倍精度浮動小数点数。最大値を超えると +Inf（無限大）に、最小正の非正規化数 (5e-324) を下回ると 0.0 にアンダーフローします。',
+            initial: Number.MAX_VALUE,
+            desc: 'IEEE 754 倍精度浮動小数点数。最大有限値を超えると +Inf に飽和し、最小正の非正規化数 (5e-324) を下回ると 0.0 にフラッシュ（アンダーフロー）します。',
             presets: [
               { label: 'MaxFloat64', val: Number.MAX_VALUE },
               { label: 'SmallestNonzero', val: Number.MIN_VALUE },
               { label: '1.0', val: 1.0 },
-              { label: '-MaxFloat64', val: -Number.MAX_VALUE },
+              { label: '-MaxFloat64', val: -Number.MAX_VALUE }
             ]
           }
         }
       },
       swift: {
         name: 'Swift',
+        short: 'Sw',
+        subtitle: '実行時トラップ / 明示的 &+ 演算子',
         filename: 'main.swift',
         types: {
           Int8: {
@@ -477,12 +1482,12 @@
             min: -128n,
             max: 127n,
             initial: 126n,
-            desc: 'Swiftの標準演算子 (+, -) はオーバーフローを検知すると安全のためプログラムを即座にクラッシュ(Trap)させます。折り返すには &+ / &- を使います。',
+            desc: 'Swiftの標準演算子 (+, -) はオーバーフローを検知すると安全のため即座にランタイムトラップ（クラッシュ）します。折り返しを許可するには &+ / &- を使います。',
             presets: [
               { label: 'Int8.max (127)', val: 127n },
               { label: '126', val: 126n },
               { label: '0', val: 0n },
-              { label: 'Int8.min (-128)', val: -128n },
+              { label: 'Int8.min (-128)', val: -128n }
             ]
           },
           UInt8: {
@@ -494,11 +1499,11 @@
             min: 0n,
             max: 255n,
             initial: 1n,
-            desc: '符号なし8ビット整数。0 から 1 を引くと標準の - ではランタイムエラーで停止し、&- を使うと 255 にラップアラウンドします。',
+            desc: '符号なし8ビット整数。0 から 1 を引くと標準の - ではクラッシュし、&- を使うと 255 にラップアラウンドします。',
             presets: [
               { label: 'UInt8.max (255)', val: 255n },
               { label: '1', val: 1n },
-              { label: 'UInt8.min (0)', val: 0n },
+              { label: 'UInt8.min (0)', val: 0n }
             ]
           },
           Int32: {
@@ -510,11 +1515,11 @@
             min: -2147483648n,
             max: 2147483647n,
             initial: 2147483647n,
-            desc: '符号付き32ビット整数。標準演算子とオーバーフロー演算子 (&+, &-) の挙動の違いを確認できます。',
+            desc: '符号付き32ビット整数。標準演算子とオーバーフロー演算子 (&+, &-) の安全性・挙動の違いを比較できます。',
             presets: [
               { label: 'Int32.max', val: 2147483647n },
               { label: '0', val: 0n },
-              { label: 'Int32.min', val: -2147483648n },
+              { label: 'Int32.min', val: -2147483648n }
             ]
           },
           Double: {
@@ -525,62 +1530,51 @@
             min: -Number.MAX_VALUE,
             max: Number.MAX_VALUE,
             initial: Number.MIN_VALUE,
-            desc: 'Swiftの浮動小数点数 (Double) は整数と異なり、境界を超えてもクラッシュせず Double.infinity や 0.0 になります。',
+            desc: 'Swiftの浮動小数点数 (Double) は整数型と異なり、境界を超えてもクラッシュせず Double.infinity や 0.0 になります。',
             presets: [
               { label: 'greatestFiniteMagnitude', val: Number.MAX_VALUE },
               { label: 'leastNonzeroMagnitude', val: Number.MIN_VALUE },
-              { label: '1.0', val: 1.0 },
+              { label: '1.0', val: 1.0 }
             ]
           }
         }
       },
       js: {
         name: 'JavaScript',
+        short: 'JS',
+        subtitle: 'IEEE 754 精度落ち / Inf / BigInt',
         filename: 'index.js',
         types: {
-          NumberSafe: {
-            label: 'Number (安全整数境界)',
-            badge: 'IEEE 754 (53-bit仮数部)',
-            kind: 'js_safe',
-            bits: 64,
-            min: Number.MIN_SAFE_INTEGER,
-            max: Number.MAX_SAFE_INTEGER,
-            initial: Number.MAX_SAFE_INTEGER - 1,
-            desc: 'JSのNumberはすべて64bit浮動小数点数です。MAX_SAFE_INTEGER (2⁵³-1 = 9007199254740991) を超えると仮数部のビットが足りず、+1しても値が変わらない「精度落ち」が発生します。',
-            presets: [
-              { label: 'MAX_SAFE_INTEGER', val: Number.MAX_SAFE_INTEGER },
-              { label: 'MAX_SAFE - 1', val: Number.MAX_SAFE_INTEGER - 1 },
-              { label: 'MIN_SAFE_INTEGER', val: Number.MIN_SAFE_INTEGER },
-            ]
-          },
-          NumberExtreme: {
-            label: 'Number (最大/最小極限)',
-            badge: 'IEEE 754 Double',
-            kind: 'float',
+          Number: {
+            label: 'Number',
+            badge: 'IEEE 754 Double (53-bit仮数部)',
+            kind: 'js_number',
             bits: 64,
             min: -Number.MAX_VALUE,
             max: Number.MAX_VALUE,
-            initial: Number.MAX_VALUE,
-            desc: 'Number.MAX_VALUE (約1.79e+308) を超えると Infinity になり、Number.MIN_VALUE (5e-324) を2で割るとアンダーフローして 0 になります。',
+            initial: Number.MAX_SAFE_INTEGER - 1,
+            desc: 'JSのNumberはすべて64bit浮動小数点数です。MAX_SAFE_INTEGER (2⁵³-1 = 9007199254740991) を超えると +1 しても値が変わらない精度落ちが発生し、MAX_VALUE 超で Infinity、MIN_VALUE 未満で 0 になります。',
             presets: [
+              { label: 'MAX_SAFE_INTEGER', val: Number.MAX_SAFE_INTEGER },
+              { label: 'MAX_SAFE - 1', val: Number.MAX_SAFE_INTEGER - 1 },
               { label: 'Number.MAX_VALUE', val: Number.MAX_VALUE },
               { label: 'Number.MIN_VALUE', val: Number.MIN_VALUE },
-              { label: '1.0', val: 1.0 },
+              { label: 'MIN_SAFE_INTEGER', val: Number.MIN_SAFE_INTEGER }
             ]
           },
           BigInt: {
-            label: 'BigInt (任意精度整数)',
+            label: 'BigInt',
             badge: 'Arbitrary Precision',
             kind: 'bigint',
             bits: 64,
             min: null,
             max: null,
             initial: 9007199254740991n,
-            desc: 'BigInt はメモリが許す限り桁数に上限がないため、MAX_SAFE_INTEGER を超えてもオーバーフローや精度落ちが一切発生しません（小数点以下は切り捨て）。',
+            desc: 'BigInt はメモリが許す限り桁数に上限がないため、MAX_SAFE_INTEGER を超えてもオーバーフローや精度落ちが一切発生しません。',
             presets: [
               { label: '2⁵³ - 1 (MAX_SAFE)', val: 9007199254740991n },
               { label: '2⁶⁴ (1844京...)', val: 18446744073709551616n },
-              { label: '0n', val: 0n },
+              { label: '0n', val: 0n }
             ]
           }
         }
@@ -588,7 +1582,7 @@
     };
 
     // =========================================================================
-    // 2. アプリケーション状態管理
+    // 2. アプリケーション状態
     // =========================================================================
     const state = {
       lang: 'go',
@@ -603,39 +1597,38 @@
       historyText: '-',
       mathIdealText: '',
       explanation: '',
-      carryOccurred: false,
+      carryOccurred: false
     };
 
     // =========================================================================
-    // 3. ビット変換ユーティリティ
+    // 3. ビット変換 & 数値正規化ヘルパー
     // =========================================================================
+    function getCurrentSpec() {
+      return CONFIG[state.lang].types[state.typeKey];
+    }
 
-    // 値を型仕様に合わせて正規化（BigInt と Number の混在による TypeError を防止）
     function normalizeValueForSpec(rawVal, spec) {
       if (spec.kind === 'int' || spec.kind === 'bigint') {
         if (typeof rawVal === 'bigint') return rawVal;
         const num = Number(rawVal);
         if (!Number.isFinite(num)) return spec.initial;
         return BigInt(Math.trunc(num));
-      } else {
-        if (typeof rawVal === 'number') return rawVal;
-        return Number(rawVal);
       }
+      return typeof rawVal === 'number' ? rawVal : Number(rawVal);
     }
 
-    // BigIntを指定ビット幅の2進数配列 (MSB -> LSB) に変換
+    // 整数(BigInt)を指定ビット幅の2の補数ビット配列 (MSB -> LSB) へ変換
     function intToBits(val, bits) {
       const bigVal = typeof val === 'bigint' ? val : BigInt(Math.trunc(Number(val) || 0));
       const mask = (1n << BigInt(bits)) - 1n;
       const unsigned = bigVal & mask;
-      const arr = [];
+      const out = [];
       for (let i = bits - 1; i >= 0; i--) {
-        arr.push(Number((unsigned >> BigInt(i)) & 1n));
+        out.push(Number((unsigned >> BigInt(i)) & 1n));
       }
-      return arr;
+      return out;
     }
 
-    // BigIntを16進数文字列に変換
     function intToHex(val, bits) {
       const bigVal = typeof val === 'bigint' ? val : BigInt(Math.trunc(Number(val) || 0));
       const mask = (1n << BigInt(bits)) - 1n;
@@ -644,107 +1637,125 @@
       return '0x' + unsigned.toString(16).toUpperCase().padStart(hexDigits, '0');
     }
 
-    // Float64 (JS Number) を IEEE 754 64ビット配列 [sign(1), exp(11), mantissa(52)] とHexに変換
+    // Float64Array + DataView + BigUint64Array による IEEE 754 64ビット抽出
     function float64ToBitsAndHex(num) {
-      const buffer = new ArrayBuffer(8);
-      const view = new DataView(buffer);
-      view.setFloat64(0, num, false); // Big Endian
+      const f64 = new Float64Array([num]);
+      const view = new DataView(f64.buffer);
+      const u64 = new BigUint64Array(f64.buffer);
+      const rawBits = u64[0];
+
       const bits = [];
+      for (let i = 63; i >= 0; i--) {
+        bits.push(Number((rawBits >> BigInt(i)) & 1n));
+      }
+
       let hex = '0x';
       for (let byteIdx = 0; byteIdx < 8; byteIdx++) {
-        const b = view.getUint8(byteIdx);
-        hex += b.toString(16).toUpperCase().padStart(2, '0');
-        for (let bitIdx = 7; bitIdx >= 0; bitIdx--) {
-          bits.push((b >> bitIdx) & 1);
-        }
+        hex += view.getUint8(byteIdx).toString(16).toUpperCase().padStart(2, '0');
       }
       return { bits, hex };
     }
 
-    // =========================================================================
-    // 4. 算術演算 & 言語仕様エミュレーションエンジン
-    // =========================================================================
-
-    function getCurrentTypeSpec() {
-      return CONFIG[state.lang].types[state.typeKey];
+    function getCurrentBitArray() {
+      const spec = getCurrentSpec();
+      const safeVal = normalizeValueForSpec(state.value, spec);
+      if (spec.kind === 'int') {
+        return intToBits(safeVal, spec.bits);
+      }
+      if (spec.kind === 'bigint') {
+        return intToBits(safeVal, 64);
+      }
+      return float64ToBitsAndHex(Number(safeVal)).bits;
     }
 
-    // 言語切り替えの集中ハンドラ
-    function switchLanguage(nextLang) {
-      if (!CONFIG[nextLang]) return;
-      const firstTypeKey = Object.keys(CONFIG[nextLang].types)[0];
-      state.lang = nextLang;
-      state.typeKey = firstTypeKey;
-      state.crashed = false;
-      state.prevBits = null;
-      const spec = getCurrentTypeSpec();
-      setPresetValue(spec.initial, `${CONFIG[nextLang].name} (${spec.label}) に切替`);
+    function formatValue(val, spec) {
+      const safeVal = normalizeValueForSpec(val, spec);
+      if (spec.kind === 'int') return safeVal.toString();
+      if (spec.kind === 'bigint') return safeVal.toString() + 'n';
+
+      const num = Number(safeVal);
+      if (Number.isNaN(num)) return 'NaN';
+      if (num === Infinity) {
+        if (state.lang === 'go') return '+Inf';
+        if (state.lang === 'swift') return 'Double.infinity (inf)';
+        return 'Infinity';
+      }
+      if (num === -Infinity) {
+        if (state.lang === 'go') return '-Inf';
+        if (state.lang === 'swift') return '-Double.infinity (-inf)';
+        return '-Infinity';
+      }
+      if (Object.is(num, -0)) return '-0.0';
+      if (num === 0) return state.lang === 'js' ? '0' : '0.0';
+      return num.toString();
     }
 
-    // データ型切り替えの集中ハンドラ
-    function switchType(nextTypeKey) {
-      const langTypes = CONFIG[state.lang].types;
-      if (!langTypes[nextTypeKey]) return;
-      state.typeKey = nextTypeKey;
+    // =========================================================================
+    // 4. 状態遷移 & 演算アクション
+    // =========================================================================
+    function switchLanguage(lang) {
+      if (!CONFIG[lang]) return;
+      const firstType = Object.keys(CONFIG[lang].types)[0];
+      state.lang = lang;
+      state.typeKey = firstType;
       state.crashed = false;
       state.prevBits = null;
-      const spec = getCurrentTypeSpec();
+      const spec = getCurrentSpec();
+      setPresetValue(spec.initial, `${CONFIG[lang].name} (${spec.label}) に切替`);
+    }
+
+    function switchType(type) {
+      const types = CONFIG[state.lang].types;
+      if (!types[type]) return;
+      state.typeKey = type;
+      state.crashed = false;
+      state.prevBits = null;
+      const spec = getCurrentSpec();
       setPresetValue(spec.initial, `${spec.label} に切替`);
     }
 
-    // 値の初期化・プリセット適用
-    function setPresetValue(newVal, label = 'プリセット設定') {
-      const spec = getCurrentTypeSpec();
-      const safeVal = normalizeValueForSpec(newVal, spec);
-      state.prevBits = null; // プリセット・切替時はビット反転アニメーションをリセット
+    function setSwiftOpMode(mode) {
+      if (mode !== 'standard' && mode !== 'wrapping') return;
+      state.swiftOpMode = mode;
+
+      if (state.crashed) {
+        const spec = getCurrentSpec();
+        const restored = normalizeValueForSpec(state.lastValidValue, spec);
+        state.crashed = false;
+        state.status = 'normal';
+        state.value = restored;
+        state.prevBits = null;
+        state.lastOpText = `演算モード切替 (${mode === 'wrapping' ? '&+ / &-' : '+ / -'})`;
+        state.explanation = mode === 'wrapping'
+          ? `オーバーフロー演算子 (&+, &-) モードに切り替え、トラップ直前の値 (${restored}) に復元しました。続けて + 1 を実行するとラップアラウンドを確認できます。`
+          : `標準演算子 (+, -) モードに切り替え、値 (${restored}) に復元しました。`;
+      }
+      renderAll();
+    }
+
+    function setPresetValue(val, customLabel) {
+      const spec = getCurrentSpec();
+      const safeVal = normalizeValueForSpec(val, spec);
+      state.prevBits = null;
       state.value = safeVal;
       state.lastValidValue = safeVal;
       state.crashed = false;
       state.status = 'normal';
       state.carryOccurred = false;
-      state.lastOpText = label;
+      state.lastOpText = customLabel || 'プリセット設定';
       state.historyText = `セット: ${formatValue(safeVal, spec)}`;
       state.mathIdealText = '';
       state.explanation = spec.desc;
       renderAll();
     }
 
-    // 現在の値のビット配列取得
-    function getCurrentBitArray() {
-      const spec = getCurrentTypeSpec();
-      const safeVal = normalizeValueForSpec(state.value, spec);
-      if (spec.kind === 'int') {
-        return intToBits(safeVal, spec.bits);
-      } else if (spec.kind === 'float' || spec.kind === 'js_safe') {
-        return float64ToBitsAndHex(Number(safeVal)).bits;
-      } else {
-        // BigInt (下位64ビットを表示)
-        return intToBits(safeVal, 64);
-      }
+    function resetFromTrap() {
+      const spec = getCurrentSpec();
+      setPresetValue(spec.initial, '初期値にリセット');
     }
 
-    // 値を表示用文字列にフォーマット
-    function formatValue(val, spec) {
-      const safeVal = normalizeValueForSpec(val, spec);
-      if (spec.kind === 'int') {
-        return safeVal.toString();
-      }
-      if (spec.kind === 'bigint') {
-        return safeVal.toString() + 'n';
-      }
-      const num = Number(safeVal);
-      if (Number.isNaN(num)) return 'NaN';
-      if (num === Infinity) return state.lang === 'go' ? '+Inf' : (state.lang === 'swift' ? 'Double.infinity (inf)' : 'Infinity');
-      if (num === -Infinity) return state.lang === 'go' ? '-Inf' : (state.lang === 'swift' ? '-Double.infinity (-inf)' : '-Infinity');
-      if (Object.is(num, -0)) return '-0.0';
-      if (num === 0) return state.lang === 'js' ? '0' : '0.0';
-      return num.toString();
-    }
-
-    // 演算実行ハンドラ
     function applyOperation(op, deltaRaw = 1) {
       if (state.crashed) {
-        // クラッシュ状態では操作をブロック（シェイク演出）
         const card = document.getElementById('statusCard');
         card.classList.remove('shake-crash');
         void card.offsetWidth;
@@ -752,7 +1763,7 @@
         return;
       }
 
-      const spec = getCurrentTypeSpec();
+      const spec = getCurrentSpec();
       state.prevBits = getCurrentBitArray();
       state.carryOccurred = false;
 
@@ -778,23 +1789,22 @@
         state.lastOpText = `演算: ${opSymbol}`;
         state.mathIdealText = `数学上の理想値: ${ideal.toString()}`;
 
-        // 範囲チェック
         const isOverMax = ideal > spec.max;
         const isUnderMin = ideal < spec.min;
 
         if (isOverMax || isUnderMin) {
-          // Swift標準演算子の場合はランタイムクラッシュ！
+          // Swift標準演算子の場合はランタイムクラッシュ
           if (state.lang === 'swift' && state.swiftOpMode === 'standard') {
             state.lastValidValue = prevVal;
             state.crashed = true;
             state.status = 'crash';
-            state.historyText = `${prevVal} ${opSymbol} → 💥 CRASH`;
-            state.explanation = `【Swift 実行時トラップ】${spec.label} の有効範囲 (${spec.min} 〜 ${spec.max}) を超える演算 (${ideal}) が標準演算子で行われたため、Swiftランタイムが安全のためにプロセスを強制終了しました。「オーバーフロー (&+, &-)」モードに切り替えるかリセットしてください。`;
+            state.historyText = `${prevVal} ${opSymbol} → CRASH`;
+            state.explanation = `【Swift 実行時トラップ】${spec.label} の有効範囲 (${spec.min} 〜 ${spec.max}) を超える演算 (${ideal}) が標準演算子で行われたため、Swiftランタイムが安全のためにプロセスを停止しました。「オーバーフロー (&+, &-)」へ切り替えるかリセットしてください。`;
             renderAll();
             return;
           }
 
-          // ラップアラウンド計算 (2の補数モジュロ演算)
+          // 2の補数モジュロ折り返し
           const bitsBig = BigInt(spec.bits);
           const mod = 1n << bitsBig;
           const mask = mod - 1n;
@@ -824,42 +1834,61 @@
         }
       }
 
-      // 2) JS Number 安全整数境界モード
-      else if (spec.kind === 'js_safe') {
+      // 2) JavaScript Number (IEEE 754 倍精度: 安全整数境界 & 極限値の両方をサポート)
+      else if (spec.kind === 'js_number') {
         const delta = Number(deltaRaw) || 1;
         const prevVal = Number(normalizeValueForSpec(state.value, spec));
         let nextVal;
-        let idealBig;
         let opSymbol;
 
-        const prevBig = BigInt(Math.trunc(prevVal));
-        const deltaBig = BigInt(Math.trunc(delta));
-
-        if (op === 'add') { nextVal = prevVal + delta; idealBig = prevBig + deltaBig; opSymbol = `+ ${delta}`; }
-        else if (op === 'sub') { nextVal = prevVal - delta; idealBig = prevBig - deltaBig; opSymbol = `- ${delta}`; }
-        else if (op === 'mul') { nextVal = prevVal * 2; idealBig = prevBig * 2n; opSymbol = `* 2`; }
-        else if (op === 'div') { nextVal = Math.trunc(prevVal / 2); idealBig = prevBig / 2n; opSymbol = `/ 2`; }
+        if (op === 'add') { nextVal = prevVal + delta; opSymbol = `+ ${delta}`; }
+        else if (op === 'sub') { nextVal = prevVal - delta; opSymbol = `- ${delta}`; }
+        else if (op === 'mul') { nextVal = prevVal * 2; opSymbol = `* 2`; }
+        else if (op === 'div') { nextVal = prevVal / 2; opSymbol = `/ 2`; }
 
         state.value = nextVal;
         state.lastValidValue = nextVal;
         state.lastOpText = `演算: ${opSymbol}`;
-        state.mathIdealText = `数学上の正確な整数: ${idealBig.toString()}`;
-        state.historyText = `${prevVal} ${opSymbol} → ${nextVal}`;
+        state.historyText = `${formatValue(prevVal, spec)} ${opSymbol} → ${formatValue(nextVal, spec)}`;
 
-        if (BigInt(Math.trunc(nextVal)) !== idealBig || Math.abs(nextVal) > Number.MAX_SAFE_INTEGER) {
+        if (!Number.isFinite(nextVal) && Number.isFinite(prevVal)) {
+          state.status = 'overflow';
+          state.carryOccurred = true;
+          state.mathIdealText = '';
+          state.explanation = `【浮動小数点オーバーフロー】Number.MAX_VALUE (約 1.797e+308) を超えたため、IEEE 754 仕様に基づき「${formatValue(nextVal, spec)}」に飽和しました。`;
+        } else if (nextVal === 0 && prevVal !== 0) {
+          state.status = 'underflow';
+          state.carryOccurred = true;
+          state.mathIdealText = '';
+          state.explanation = `【浮動小数点アンダーフロー】Number.MIN_VALUE (5e-324) を下回ったため、すべてのビットが 0 にフラッシュされ「0」になりました。`;
+        } else if (Number.isFinite(nextVal) && Math.abs(nextVal) > Number.MAX_SAFE_INTEGER) {
           state.status = 'precision_loss';
           state.carryOccurred = true;
           const stalled = (nextVal === prevVal && delta !== 0);
+          if (Math.abs(prevVal) < 1e21 && Number.isInteger(prevVal) && Number.isInteger(delta)) {
+            const prevBig = BigInt(prevVal);
+            const deltaBig = BigInt(delta);
+            let idealBig = prevBig;
+            if (op === 'add') idealBig = prevBig + deltaBig;
+            else if (op === 'sub') idealBig = prevBig - deltaBig;
+            else if (op === 'mul') idealBig = prevBig * 2n;
+            else if (op === 'div') idealBig = prevBig / 2n;
+            state.mathIdealText = `数学上の正確な整数: ${idealBig.toString()}`;
+          } else {
+            state.mathIdealText = '53bit仮数部の精度限界超過';
+          }
+
           state.explanation = stalled
-            ? `【JavaScript 精度落ち・値停滞 (Precision Stall)】${prevVal} に ${delta} を足しても IEEE 754 倍精度浮動小数点数の仮数部(53bit)の最小単位 (ULP = 2) に満たないため丸められ、値が ${nextVal} のまま変化しません！`
-            : `【JavaScript 精度落ち (Precision Loss)】MAX_SAFE_INTEGER (9007199254740991) を超えたため仮数部53ビットで1の位を表現できなくなっています。さらに + 1 を押すと値が変化しなくなる現象を確認できます。`;
+            ? `【JavaScript 精度落ち・値停滞】${prevVal} に ${delta} を足しても IEEE 754 倍精度浮動小数点数の仮数部(53bit)の最小刻み幅 (ULP ≥ 2) に満たないため丸められ、値が ${nextVal} のまま変化しません！`
+            : `【JavaScript 精度落ち】Number.MAX_SAFE_INTEGER (9007199254740991) を超えたため仮数部53ビットで1の位を表現できなくなっています。続けて + 1 を押すと値が変化しなくなる現象を確認できます。`;
         } else {
           state.status = 'normal';
-          state.explanation = `安全整数範囲内 (±9,007,199,254,740,991) のため、1の位まで正確に表現されています。`;
+          state.mathIdealText = '';
+          state.explanation = `安全整数範囲内 (±9,007,199,254,740,991) および有限浮動小数点範囲内の正常な値です。`;
         }
       }
 
-      // 3) 浮動小数点数 (Go float64 / Swift Double / JS Number 極限)
+      // 3) Go float64 / Swift Double
       else if (spec.kind === 'float') {
         const delta = Number(deltaRaw) || 1;
         const prevVal = Number(normalizeValueForSpec(state.value, spec));
@@ -880,14 +1909,14 @@
         if (!Number.isFinite(nextVal) && Number.isFinite(prevVal)) {
           state.status = 'overflow';
           state.carryOccurred = true;
-          state.explanation = `【浮動小数点オーバーフロー】表現可能な最大有限値 (約 1.797e+308) を超えたため、IEEE 754 仕様に基づき指数部がすべて 1 の「無限大 (${formatValue(nextVal, spec)})」に飽和しました。`;
+          state.explanation = `【浮動小数点オーバーフロー】表現可能な最大有限値 (約 1.797e+308) を超えたため、IEEE 754 仕様に基づき指数部がすべて 1 の「${formatValue(nextVal, spec)}」に飽和しました。`;
         } else if (nextVal === 0 && prevVal !== 0) {
           state.status = 'underflow';
           state.carryOccurred = true;
-          state.explanation = `【浮動小数点アンダーフロー】表現可能な最小の正の非正規化数 (約 4.94e-324) を下回ったため、すべてのビットが 0 にフラッシュされ「ゼロ (${formatValue(nextVal, spec)})」になりました。`;
+          state.explanation = `【浮動小数点アンダーフロー】表現可能な最小の正の非正規化数 (約 4.94e-324) を下回ったため、すべてのビットが 0 にフラッシュされ「${formatValue(nextVal, spec)}」になりました。`;
         } else if (Math.abs(nextVal) > 0 && Math.abs(nextVal) < 2.2250738585072014e-308) {
           state.status = 'underflow';
-          state.explanation = `【非正規化数領域 (Subnormal / Gradual Underflow)】通常の指数部最小値を下回り、仮数部のビットを右シフトして桁を保つ「段階的アンダーフロー」領域に入っています。さらに / 2 を続けると 0 になります。`;
+          state.explanation = `【非正規化数領域 (Subnormal / Gradual Underflow)】通常の指数部最小値を下回り、仮数部のビットを右シフトして桁を保つ段階的アンダーフロー領域に入っています。さらに ÷ 2 を実行すると 0.0 になります。`;
         } else {
           state.status = 'normal';
           state.explanation = `IEEE 754 倍精度浮動小数点数の正規化数として正常に表現されています。最大値付近では「× 2」、最小正数付近では「÷ 2」を押すと境界を超えられます。`;
@@ -926,79 +1955,99 @@
     }
 
     // =========================================================================
-    // 5. UI レンダリング
+    // 5. レンダリング関数群 (すべて明確にスコープ定義)
     // =========================================================================
-
     function renderAll() {
       renderLanguageTabs();
-      renderTypeSelector();
+      renderTypeTabs();
       renderPresets();
-      renderStatusAndValues();
-      renderBitVisualizer();
-      renderCodeSnippet();
+      renderOperations();
+      renderValueDisplay();
+      renderBits();
+      renderExplanation();
+      renderCode();
     }
 
     function renderLanguageTabs() {
-      document.querySelectorAll('.lang-tab').forEach(btn => {
-        const isSelected = btn.dataset.lang === state.lang;
-        if (isSelected) {
-          btn.className = 'lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all bg-slate-800 border border-indigo-500/60 shadow-lg shadow-indigo-500/10';
-        } else {
-          btn.className = 'lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all bg-transparent hover:bg-slate-800/50 border border-transparent opacity-70 hover:opacity-100';
-        }
+      const container = document.getElementById('languageTabs');
+      container.innerHTML = '';
+
+      Object.entries(CONFIG).forEach(([langKey, cfg]) => {
+        const isActive = langKey === state.lang;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `lang-tab${isActive ? ' active' : ''}`;
+        btn.innerHTML = `
+          <span class="lang-badge ${langKey}">${cfg.short}</span>
+          <div>
+            <div class="lang-tab-title">${cfg.name}</div>
+            <div class="lang-tab-sub">${cfg.subtitle}</div>
+          </div>
+        `;
+        btn.addEventListener('click', () => switchLanguage(langKey));
+        container.appendChild(btn);
       });
     }
 
-    function renderTypeSelector() {
-      const langConfig = CONFIG[state.lang];
-      const spec = getCurrentTypeSpec();
+    function renderTypeTabs() {
+      const langCfg = CONFIG[state.lang];
+      const spec = getCurrentSpec();
 
       document.getElementById('typeBadge').textContent = spec.badge;
       document.getElementById('infoMin').textContent = spec.min === null ? '-∞ (メモリ上限まで)' : formatValue(spec.min, spec);
       document.getElementById('infoMax').textContent = spec.max === null ? '+∞ (メモリ上限まで)' : formatValue(spec.max, spec);
       document.getElementById('infoDesc').textContent = spec.desc;
 
-      const container = document.getElementById('typeSelectorContainer');
+      const container = document.getElementById('typeTabs');
       container.innerHTML = '';
 
-      Object.entries(langConfig.types).forEach(([key, t]) => {
-        const active = key === state.typeKey;
+      Object.entries(langCfg.types).forEach(([typeKey, t]) => {
+        const isActive = typeKey === state.typeKey;
         const btn = document.createElement('button');
-        btn.className = active
-          ? 'px-3 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-bold bg-indigo-600/20 text-indigo-300 border border-indigo-500/60 text-left transition flex items-center justify-between'
-          : 'px-3 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-medium bg-slate-950/70 hover:bg-slate-800 text-slate-300 border border-slate-800 text-left transition flex items-center justify-between';
-        btn.innerHTML = `<span>${t.label}</span><span class="text-[10px] opacity-60">${t.bits}b</span>`;
-        btn.onclick = () => switchType(key);
+        btn.type = 'button';
+        btn.className = `type-btn${isActive ? ' active' : ''}`;
+        btn.innerHTML = `<span>${t.label}</span><span class="type-bit-tag">${t.bits}b</span>`;
+        btn.addEventListener('click', () => switchType(typeKey));
         container.appendChild(btn);
       });
 
-      // Swift 演算子パネル表示制御
       const swiftPanel = document.getElementById('swiftOperatorPanel');
       if (state.lang === 'swift' && spec.kind === 'int') {
         swiftPanel.classList.remove('hidden');
-        document.querySelectorAll('.swift-op-btn').forEach(btn => {
-          const isMode = btn.dataset.opMode === state.swiftOpMode;
-          btn.className = isMode
-            ? 'swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition bg-orange-500/20 border-orange-500/60 text-orange-200'
-            : 'swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition bg-slate-950/60 border-slate-800 text-slate-400 hover:bg-slate-800';
+        swiftPanel.querySelectorAll('.swift-op-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.opMode === state.swiftOpMode);
         });
       } else {
         swiftPanel.classList.add('hidden');
       }
+    }
 
-      // トラップ状態に応じた演算ボタンの視覚的有効/無効切り替え
-      const actionBtns = document.querySelectorAll('.op-btn, #btnCustomAdd, #btnCustomSub');
-      actionBtns.forEach(btn => {
-        if (state.crashed) {
-          btn.classList.add('opacity-40', 'cursor-not-allowed');
-        } else {
-          btn.classList.remove('opacity-40', 'cursor-not-allowed');
-        }
+    function renderPresets() {
+      const spec = getCurrentSpec();
+      const container = document.getElementById('presetContainer');
+      container.innerHTML = '';
+
+      spec.presets.forEach(p => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'preset-btn';
+        btn.textContent = p.label;
+        btn.addEventListener('click', () => setPresetValue(p.val, `プリセット: ${p.label}`));
+        container.appendChild(btn);
       });
     }
 
-    function renderStatusAndValues() {
-      const spec = getCurrentTypeSpec();
+    function renderOperations() {
+      const disabled = state.crashed;
+      document.querySelectorAll('.op-btn').forEach(btn => {
+        btn.disabled = disabled;
+      });
+      document.getElementById('btnCustomAdd').disabled = disabled;
+      document.getElementById('btnCustomSub').disabled = disabled;
+    }
+
+    function renderValueDisplay() {
+      const spec = getCurrentSpec();
       const badge = document.getElementById('statusBadge');
       const card = document.getElementById('statusCard');
       const decEl = document.getElementById('decimalDisplay');
@@ -1008,189 +2057,163 @@
       document.getElementById('lastOpLabel').textContent = state.lastOpText;
       document.getElementById('mathIdealLabel').textContent = state.mathIdealText;
       document.getElementById('historyDisplay').textContent = state.historyText;
-      document.getElementById('explanationText').textContent = state.explanation;
 
-      const inlineResetBtn = document.getElementById('btnInlineReset');
-      if (state.crashed) {
-        inlineResetBtn.classList.remove('hidden');
-      } else {
-        inlineResetBtn.classList.add('hidden');
-      }
-
-      // ステータス別バッジ & カード枠線スタイル
-      const styles = {
-        normal: {
-          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
-          dotClass: 'w-2 h-2 rounded-full bg-emerald-400',
-          text: '正常 (Normal)',
-          cardBorder: 'border-slate-800'
-        },
-        overflow: {
-          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-amber-500/20 text-amber-300 border border-amber-500/40',
-          dotClass: 'w-2 h-2 rounded-full bg-amber-400 animate-ping',
-          text: 'オーバーフロー / ラップアラウンド (Overflow)',
-          cardBorder: 'border-amber-500/50'
-        },
-        underflow: {
-          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-cyan-500/20 text-cyan-300 border border-cyan-500/40',
-          dotClass: 'w-2 h-2 rounded-full bg-cyan-400 animate-ping',
-          text: 'アンダーフロー (Underflow)',
-          cardBorder: 'border-cyan-500/50'
-        },
-        precision_loss: {
-          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-purple-500/20 text-purple-300 border border-purple-500/40',
-          dotClass: 'w-2 h-2 rounded-full bg-purple-400 animate-ping',
-          text: '精度落ち (Precision Loss)',
-          cardBorder: 'border-purple-500/50'
-        },
-        crash: {
-          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-rose-500/20 text-rose-300 border border-rose-500/50',
-          dotClass: 'w-2 h-2 rounded-full bg-rose-500 animate-ping',
-          text: '実行時クラッシュ / トラップ (Runtime Crash)',
-          cardBorder: 'border-rose-500/70'
-        }
+      const statusMeta = {
+        normal: { text: '正常 (Normal)', border: '' },
+        overflow: { text: 'オーバーフロー / ラップアラウンド (Overflow)', border: 'border-overflow' },
+        underflow: { text: 'アンダーフロー (Underflow)', border: 'border-underflow' },
+        precision_loss: { text: '精度落ち (Precision Loss)', border: 'border-precision' },
+        crash: { text: '実行時クラッシュ / トラップ (Runtime Crash)', border: 'border-crash' }
       };
 
-      const st = styles[state.status] || styles.normal;
-      badge.className = st.badgeClass;
-      badge.innerHTML = `<span class="${st.dotClass}"></span>${st.text}`;
-      card.className = `bg-slate-900/90 border ${st.cardBorder} rounded-2xl p-5 sm:p-6 shadow-xl transition-colors duration-300`;
+      const meta = statusMeta[state.status] || statusMeta.normal;
+      badge.className = `status-badge ${state.status}`;
+      badge.innerHTML = `<span class="status-dot"></span>${meta.text}`;
+
+      card.className = `card${meta.border ? ' ' + meta.border : ''}`;
 
       if (state.crashed) {
         decEl.textContent = 'Fatal error: Arithmetic overflow';
-        decEl.className = 'text-xl sm:text-2xl font-mono font-bold text-rose-400 break-all';
+        decEl.className = 'decimal-value crashed';
         hexEl.textContent = 'SIGILL / EXC_BREAKPOINT';
         recoverBtn.classList.remove('hidden');
       } else {
         decEl.textContent = formatValue(state.value, spec);
-        decEl.className = 'text-2xl sm:text-4xl font-mono font-bold text-white break-all tracking-tight';
+        decEl.className = 'decimal-value';
         recoverBtn.classList.add('hidden');
 
         if (spec.kind === 'int') {
           hexEl.textContent = intToHex(state.value, spec.bits);
         } else if (spec.kind === 'bigint') {
           const val = BigInt(state.value);
-          hexEl.textContent = (val < 0n ? '-0x' + (-val).toString(16).toUpperCase() : '0x' + val.toString(16).toUpperCase());
+          hexEl.textContent = val < 0n ? '-0x' + (-val).toString(16).toUpperCase() : '0x' + val.toString(16).toUpperCase();
         } else {
           hexEl.textContent = float64ToBitsAndHex(Number(state.value)).hex + ' (IEEE 754)';
         }
       }
-
-      // キャリー通知
-      const carryNote = document.getElementById('carryNote');
-      if (state.carryOccurred) {
-        carryNote.classList.remove('hidden');
-        document.getElementById('carryNoteText').textContent =
-          state.status === 'precision_loss'
-            ? '仮数部53ビットの表現限界を超えたため、最下位ビットが切り捨てられました。'
-            : '境界ビットからの桁あふれ(キャリーアウト)または指数部飽和が発生しました。';
-      } else {
-        carryNote.classList.add('hidden');
-      }
     }
 
-    function renderBitVisualizer() {
-      const spec = getCurrentTypeSpec();
+    function renderBits() {
+      const spec = getCurrentSpec();
       const container = document.getElementById('bitVisualizerContainer');
       const legend = document.getElementById('bitLegend');
+      const carryNote = document.getElementById('carryNote');
 
       if (state.crashed) {
-        container.innerHTML = `
-          <div class="py-6 text-center font-mono text-xs sm:text-sm text-rose-400">
-            [プロセス停止] 演算結果がハードウェアのオーバーフローフラグを立てたため、Swiftランタイムが即座にトラップしました。
-          </div>`;
         legend.innerHTML = '';
+        container.innerHTML = `
+          <div class="crash-bit-placeholder">
+            [プロセス停止] 演算結果がハードウェアのオーバーフローフラグを立てたため、Swiftランタイムが即座にトラップしました。
+          </div>
+        `;
+        carryNote.classList.add('hidden');
         return;
       }
 
       const bits = getCurrentBitArray();
       const prevBits = state.prevBits;
 
-      // 凡例とレイアウト構築
-      if (spec.kind === 'float' || spec.kind === 'js_safe') {
+      if (spec.kind === 'float' || spec.kind === 'js_number') {
         legend.innerHTML = `
-          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500/40 border border-rose-400"></span>符号 (1b)</span>
-          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500/40 border border-amber-400"></span>指数部 (11b)</span>
-          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-cyan-500/40 border border-cyan-400"></span>仮数部 (52b)</span>
+          <span class="legend-item"><span class="legend-swatch swatch-sign"></span>符号 (1b)</span>
+          <span class="legend-item"><span class="legend-swatch swatch-exp"></span>指数部 (11b)</span>
+          <span class="legend-item"><span class="legend-swatch swatch-mant"></span>仮数部 (52b)</span>
         `;
 
-        // 64ビットを16ビット×4行またはニブル単位で見やすく表示
-        let html = '<div class="space-y-2">';
         const sections = [
-          { title: '符号 (Sign) & 指数部 (Exponent: 11 bits)', start: 0, end: 12 },
+          { title: '符号 (Sign: 1 bit) & 指数部 (Exponent: 11 bits)', start: 0, end: 12 },
           { title: '仮数部 (Mantissa / Significand: 52 bits)', start: 12, end: 64 }
         ];
 
+        let html = '<div style="display:flex; flex-direction:column; gap:0.65rem;">';
         sections.forEach(sec => {
-          html += `<div><div class="text-[10px] font-mono text-slate-400 mb-1">${sec.title}</div><div class="flex flex-wrap gap-1">`;
+          html += `<div><div class="bit-group-title">${sec.title}</div><div class="bit-row">`;
           for (let i = sec.start; i < sec.end; i++) {
             const b = bits[i];
             const flipped = prevBits && prevBits[i] !== b;
-            let colorClass = '';
-            if (i === 0) {
-              colorClass = b === 1 ? 'bg-rose-500/30 border-rose-400 text-rose-200' : 'bg-rose-950/30 border-rose-800/50 text-slate-400';
-            } else if (i < 12) {
-              colorClass = b === 1 ? 'bg-amber-500/30 border-amber-400 text-amber-200' : 'bg-amber-950/20 border-amber-800/40 text-slate-400';
-            } else {
-              colorClass = b === 1 ? 'bg-cyan-500/25 border-cyan-400/70 text-cyan-200' : 'bg-slate-900 border-slate-800 text-slate-500';
-            }
-            const nibbleGap = (i > sec.start && i % 4 === 0) ? 'ml-1.5' : '';
-            html += `<div class="w-5 h-6 sm:w-6 sm:h-7 rounded flex items-center justify-center font-mono text-xs font-bold border ${colorClass} ${nibbleGap} ${flipped ? 'bit-flipped' : ''}" title="Bit ${63 - i}">${b}</div>`;
+            let cls = 'bit-cell fp';
+            if (i === 0) cls += b === 1 ? ' fp-sign-one' : ' fp-sign-zero';
+            else if (i < 12) cls += b === 1 ? ' fp-exp-one' : ' fp-exp-zero';
+            else if (b === 1) cls += ' fp-mant-one';
+
+            if (i > sec.start && i % 4 === 0) cls += ' bit-nibble-gap';
+            if (flipped) cls += ' bit-flipped';
+
+            html += `<div class="${cls}" title="Bit ${63 - i}">${b}</div>`;
           }
           html += '</div></div>';
         });
         html += '</div>';
         container.innerHTML = html;
-
       } else {
-        // 整数 (8bit / 32bit / BigInt下位64bit)
         legend.innerHTML = spec.signed
-          ? `<span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500/40 border border-rose-400"></span>符号ビット (MSB)</span>
-             <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-500/40 border border-indigo-400"></span>値ビット (1)</span>`
-          : `<span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-500/40 border border-indigo-400"></span>ビット = 1</span>
-             <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-800 border border-slate-700"></span>ビット = 0</span>`;
+          ? `<span class="legend-item"><span class="legend-swatch swatch-sign"></span>符号ビット (MSB)</span>
+             <span class="legend-item"><span class="legend-swatch swatch-one"></span>値ビット (1)</span>`
+          : `<span class="legend-item"><span class="legend-swatch swatch-one"></span>ビット = 1</span>
+             <span class="legend-item"><span class="legend-swatch swatch-zero"></span>ビット = 0</span>`;
 
         const total = bits.length;
         let html = '';
         if (spec.kind === 'bigint') {
-          html += `<div class="text-[10px] font-mono text-slate-400 mb-1.5">下位 64 ビット表示 (上位ビットは必要に応じて自動拡張)</div>`;
+          html += `<div class="bit-group-title">下位 64 ビット表示 (上位ビットは必要に応じて自動拡張)</div>`;
         }
-        html += `<div class="flex flex-wrap gap-1.5">`;
+        html += '<div class="bit-row">';
         for (let i = 0; i < total; i++) {
           const b = bits[i];
           const bitPos = total - 1 - i;
           const isMSB = (i === 0 && spec.signed);
           const flipped = prevBits && prevBits[i] !== b;
-          const nibbleGap = (i > 0 && i % 4 === 0) ? 'ml-1.5' : '';
+          const gapClass = (i > 0 && i % 4 === 0) ? ' bit-nibble-gap' : '';
 
-          let cellStyle = '';
+          let cellCls = 'bit-cell';
           if (isMSB) {
-            cellStyle = b === 1
-              ? 'bg-rose-500/35 border-rose-400 text-rose-100 shadow-sm shadow-rose-500/20'
-              : 'bg-rose-950/30 border-rose-800/60 text-slate-300';
-          } else {
-            cellStyle = b === 1
-              ? 'bg-indigo-500/35 border-indigo-400 text-indigo-100 shadow-sm shadow-indigo-500/20'
-              : 'bg-slate-900 border-slate-800 text-slate-500';
+            cellCls += b === 1 ? ' msb-one' : ' msb-zero';
+          } else if (b === 1) {
+            cellCls += ' int-one';
           }
+          if (flipped) cellCls += ' bit-flipped';
 
           html += `
-            <div class="flex flex-col items-center ${nibbleGap}">
-              <div class="w-7 h-8 sm:w-8 sm:h-9 rounded-lg flex items-center justify-center font-mono text-sm font-bold border ${cellStyle} ${flipped ? 'bit-flipped' : ''}">
-                ${b}
-              </div>
-              <span class="text-[9px] font-mono text-slate-500 mt-0.5">${isMSB ? 'MSB' : bitPos}</span>
-            </div>`;
+            <div class="bit-cell-wrap${gapClass}">
+              <div class="${cellCls}">${b}</div>
+              <span class="bit-pos-label">${isMSB ? 'MSB' : bitPos}</span>
+            </div>
+          `;
         }
-        html += `</div>`;
+        html += '</div>';
         container.innerHTML = html;
+      }
+
+      if (state.carryOccurred) {
+        carryNote.classList.remove('hidden');
+        document.getElementById('carryNoteText').textContent =
+          state.status === 'precision_loss'
+            ? '仮数部53ビットの表現限界を超えたため、最下位ビットが丸められました。'
+            : '境界ビットからの桁あふれ(キャリーアウト)または指数部飽和が発生しました。';
+      } else {
+        carryNote.classList.add('hidden');
       }
     }
 
-    function renderCodeSnippet() {
-      const langConfig = CONFIG[state.lang];
-      const spec = getCurrentTypeSpec();
-      document.getElementById('codeFilename').textContent = langConfig.filename;
+    function renderExplanation() {
+      const box = document.getElementById('explanationBox');
+      const textEl = document.getElementById('explanationText');
+      const inlineReset = document.getElementById('btnInlineReset');
+
+      textEl.textContent = state.explanation;
+      if (state.crashed) {
+        box.classList.add('trap-alert');
+        inlineReset.classList.remove('hidden');
+      } else {
+        box.classList.remove('trap-alert');
+        inlineReset.classList.add('hidden');
+      }
+    }
+
+    function renderCode() {
+      const langCfg = CONFIG[state.lang];
+      const spec = getCurrentSpec();
+      document.getElementById('codeFilename').textContent = langCfg.filename;
 
       const codeEl = document.getElementById('codeBlock');
       const consoleEl = document.getElementById('consoleOutput');
@@ -1206,12 +2229,15 @@
 import "fmt"
 
 func main() {
-	var x ${spec.label.split(' ')[0]} = ${valStr}
-	// Goでは実行時の整数オーバーフローはパニックにならずラップアラウンドします
+	var x ${spec.label} = ${valStr}
+	// Goでは実行時の整数オーバーフローはエラーにならず2の補数でラップアラウンドします
 	fmt.Printf("値: %d (16進: 0x%X, 2進: %0${spec.bits}b)\\n", x, uint${spec.bits}(x), uint${spec.bits}(x))
 }`;
           output = `値: ${valStr} (16進: ${intToHex(state.value, spec.bits)}, 2進: ${intToBits(state.value, spec.bits).join('')})`;
         } else {
+          const goLiteral = Number.isFinite(Number(state.value))
+            ? valStr
+            : (Number(state.value) > 0 ? 'math.Inf(1)' : 'math.Inf(-1)');
           code = `package main
 
 import (
@@ -1220,14 +2246,12 @@ import (
 )
 
 func main() {
-	var x float64 = ${Number.isFinite(Number(state.value)) ? valStr : (Number(state.value) > 0 ? 'math.Inf(1)' : 'math.Inf(-1)')}
+	var x float64 = ${goLiteral}
 	fmt.Printf("値: %g (IsInf: %v)\\n", x, math.IsInf(x, 0))
 }`;
           output = `値: ${valStr} (IsInf: ${!Number.isFinite(Number(state.value))})`;
         }
-      }
-
-      else if (state.lang === 'swift') {
+      } else if (state.lang === 'swift') {
         if (spec.kind === 'int') {
           const opEx = state.swiftOpMode === 'standard' ? '+' : '&+';
           const comment = state.swiftOpMode === 'standard'
@@ -1237,38 +2261,33 @@ func main() {
 
 ${comment}
 var x: ${spec.label} = ${state.crashed ? spec.max : valStr}
-${state.crashed ? `x = x ${opEx} 1 // 💥 Fatal error: arithmetic overflow` : `print("値: \\(x) (16進: 0x\\(String(UInt${spec.bits}(bitPattern: x), radix: 16).uppercased()))") // 演算子モード: ${opEx}`}`;
+${state.crashed
+  ? `x = x ${opEx} 1 // Fatal error: arithmetic overflow`
+  : `print("値: \\(x) (16進: 0x\\(String(UInt${spec.bits}(bitPattern: x), radix: 16).uppercased()))") // 演算子モード: ${opEx}`}`;
 
           output = state.crashed
             ? `Swift runtime failure: arithmetic overflow\nProcess finished with exit code 132 (SIGILL)`
             : `値: ${valStr} (16進: ${intToHex(state.value, spec.bits)})`;
         } else {
-          const swiftFloatLiteral = Number.isFinite(Number(state.value))
+          const swiftLiteral = Number.isFinite(Number(state.value))
             ? valStr
             : (Number(state.value) > 0 ? 'Double.infinity' : '-Double.infinity');
           code = `import Foundation
 
-var x: Double = ${swiftFloatLiteral}
+var x: Double = ${swiftLiteral}
 print("値: \\(x), isInfinite: \\(x.isInfinite)")`;
           output = `値: ${Number.isFinite(Number(state.value)) ? valStr : (Number(state.value) > 0 ? 'inf' : '-inf')}, isInfinite: ${!Number.isFinite(Number(state.value))}`;
         }
-      }
-
-      else if (state.lang === 'js') {
-        if (spec.kind === 'js_safe') {
+      } else if (state.lang === 'js') {
+        if (spec.kind === 'js_number') {
           code = `// JavaScriptのNumberはIEEE 754倍精度浮動小数点数 (53bit仮数部)
 let x = ${valStr};
 console.log("値:", x);
 console.log("安全整数範囲内か:", Number.isSafeInteger(x));
-// MAX_SAFE_INTEGER (9007199254740991) を超えると + 1 が反映されなくなります`;
-          output = `値: ${valStr}\n安全整数範囲内か: ${Number.isSafeInteger(Number(state.value))}`;
-        } else if (spec.kind === 'float') {
-          code = `let x = ${valStr};
-console.log("値:", x);
-console.log("有限数か (isFinite):", Number.isFinite(x));`;
-          output = `値: ${valStr}\n有限数か (isFinite): ${Number.isFinite(Number(state.value))}`;
+console.log("有限数か:", Number.isFinite(x));`;
+          output = `値: ${valStr}\n安全整数範囲内か: ${Number.isSafeInteger(Number(state.value))}\n有限数か: ${Number.isFinite(Number(state.value))}`;
         } else {
-          code = `// BigIntは任意精度の整数型のためオーバーフローしません
+          code = `// BigIntは任意精度の整数型のためオーバーフローや精度落ちしません
 let x = ${valStr};
 console.log("値:", x);`;
           output = `値: ${valStr}`;
@@ -1277,73 +2296,89 @@ console.log("値:", x);`;
 
       codeEl.textContent = code;
       consoleEl.textContent = output;
+      consoleEl.className = `console-pre${state.crashed ? ' error' : ''}`;
+    }
+
+    function renderComparisonTable() {
+      const container = document.getElementById('compareTableContainer');
+      container.innerHTML = `
+        <div style="overflow-x: auto;">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>比較項目</th>
+                <th class="col-go">Go (Golang)</th>
+                <th class="col-swift">Swift</th>
+                <th class="col-js">JavaScript</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>整数オーバーフロー</strong><br><span style="font-size:0.72rem; color:#94a3b8;">(例: 127 + 1 in int8)</span></td>
+                <td><strong>ラップアラウンド (-128)</strong><br>実行時エラーにならず2の補数で折り返す（定数式のみコンパイルエラー）。</td>
+                <td><strong>実行時クラッシュ (Trap)</strong><br>安全のため即座に停止。折り返すには <code>&amp;+</code> を使う。</td>
+                <td><strong>精度落ち / BigInt拡張</strong><br>通常の <code>Number</code> は浮動小数点のため <code>2^53-1</code> 超で下位ビットが丸められる。</td>
+              </tr>
+              <tr>
+                <td><strong>符号なしアンダーフロー</strong><br><span style="font-size:0.72rem; color:#94a3b8;">(例: 0 - 1 in uint8)</span></td>
+                <td>最大値 (<code>255</code>) へラップアラウンド。</td>
+                <td>標準 <code>-</code> はクラッシュ。<code>&amp;-</code> で <code>255</code> へ折り返し。</td>
+                <td>負の数値 (<code>-1</code>) になる（<code>Uint8Array</code> のみラップアラウンド）。</td>
+              </tr>
+              <tr>
+                <td><strong>浮動小数点オーバーフロー</strong><br><span style="font-size:0.72rem; color:#94a3b8;">(IEEE 754 倍精度)</span></td>
+                <td><code>+Inf</code> / <code>-Inf</code> になる（クラッシュしない）。</td>
+                <td><code>Double.infinity</code> (<code>inf</code>) になる。</td>
+                <td><code>Infinity</code> / <code>-Infinity</code> になる。</td>
+              </tr>
+              <tr>
+                <td><strong>浮動小数点アンダーフロー</strong><br><span style="font-size:0.72rem; color:#94a3b8;">(最小正数より小さい値)</span></td>
+                <td>非正規化数を経て <code>0.0</code> にフラッシュ。</td>
+                <td>非正規化数を経て <code>0.0</code> になる。</td>
+                <td><code>Number.MIN_VALUE</code> (5e-324) を <code>/ 2</code> すると <code>0</code> になる。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `;
     }
 
     // =========================================================================
-    // 6. イベントリスナー設定
+    // 6. イベントバインディング & 初期化
     // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      renderComparisonTable();
 
-    window.addEventListener('DOMContentLoaded', () => {
-      // 言語タブ切り替え
-      document.querySelectorAll('.lang-tab').forEach(btn => {
-        btn.addEventListener('click', () => {
-          switchLanguage(btn.dataset.lang);
-        });
-      });
-
-      // Swift演算子モード切り替え
+      // Swift 演算子モード切り替え
       document.querySelectorAll('.swift-op-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const nextMode = btn.dataset.opMode;
-          state.swiftOpMode = nextMode;
-          if (state.crashed) {
-            // クラッシュ中なら直前の有効値に自動復元して続行可能にする
-            const spec = getCurrentTypeSpec();
-            const restored = normalizeValueForSpec(state.lastValidValue, spec);
-            state.crashed = false;
-            state.status = 'normal';
-            state.value = restored;
-            state.prevBits = null;
-            state.lastOpText = `演算モード切替 (${nextMode === 'wrapping' ? '&+ / &-' : '+ / -'})`;
-            state.explanation = nextMode === 'wrapping'
-              ? `オーバーフロー演算子 (&+, &-) モードに切り替え、クラッシュ直前の値 (${restored}) に復元しました。続けて + 1 を実行するとラップアラウンドを確認できます。`
-              : `標準演算子 (+, -) モードに切り替え、値 (${restored}) に復元しました。`;
-          }
-          renderAll();
-        });
+        btn.addEventListener('click', () => setSwiftOpMode(btn.dataset.opMode));
       });
 
-      // ステップ演算ボタン (+1, -1, *2, /2)
+      // ステップ演算 (+1, -1, /2, *2)
       document.querySelectorAll('.op-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          const act = btn.dataset.action;
-          if (act === 'add1') applyOperation('add', 1);
-          else if (act === 'sub1') applyOperation('sub', 1);
-          else if (act === 'mul2') applyOperation('mul', 2);
-          else if (act === 'div2') applyOperation('div', 2);
+          const op = btn.dataset.op;
+          if (op === 'add1') applyOperation('add', 1);
+          else if (op === 'sub1') applyOperation('sub', 1);
+          else if (op === 'mul2') applyOperation('mul', 2);
+          else if (op === 'div2') applyOperation('div', 2);
         });
       });
 
-      // カスタム加算/減算
+      // カスタム値加算・減算
       document.getElementById('btnCustomAdd').addEventListener('click', () => {
-        const val = document.getElementById('customDeltaInput').value;
-        applyOperation('add', val);
+        applyOperation('add', document.getElementById('customDeltaInput').value);
       });
       document.getElementById('btnCustomSub').addEventListener('click', () => {
-        const val = document.getElementById('customDeltaInput').value;
-        applyOperation('sub', val);
+        applyOperation('sub', document.getElementById('customDeltaInput').value);
       });
 
-      // リセット & クラッシュ復旧
-      const handleReset = () => {
-        state.prevBits = null;
-        setPresetValue(getCurrentTypeSpec().initial, '初期値にリセット');
-      };
-      document.getElementById('btnReset').addEventListener('click', handleReset);
-      document.getElementById('btnRecoverCrash').addEventListener('click', handleReset);
-      document.getElementById('btnInlineReset').addEventListener('click', handleReset);
+      // リセット / トラップ復帰
+      document.getElementById('btnReset').addEventListener('click', resetFromTrap);
+      document.getElementById('btnRecoverCrash').addEventListener('click', resetFromTrap);
+      document.getElementById('btnInlineReset').addEventListener('click', resetFromTrap);
 
-      // コードコピー (iFrame安全な execCommand 使用)
+      // コードコピー
       document.getElementById('btnCopyCode').addEventListener('click', () => {
         const text = document.getElementById('codeBlock').textContent;
         const textarea = document.createElement('textarea');
@@ -1357,30 +2392,21 @@ console.log("値:", x);`;
           const label = document.getElementById('copyBtnText');
           label.textContent = 'コピー完了!';
           setTimeout(() => { label.textContent = 'コードをコピー'; }, 1800);
-        } catch (e) {
-          console.error('Copy failed', e);
+        } catch (err) {
+          console.error('Copy failed', err);
         }
         document.body.removeChild(textarea);
       });
 
-      // 比較モーダル制御
+      // 3言語仕様比較モーダル開閉
       const modal = document.getElementById('compareModal');
-      document.getElementById('btnCompareModal').addEventListener('click', () => {
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-      });
-      document.getElementById('btnCloseModal').addEventListener('click', () => {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-      });
+      document.getElementById('btnOpenModal').addEventListener('click', () => modal.classList.add('open'));
+      document.getElementById('btnCloseModal').addEventListener('click', () => modal.classList.remove('open'));
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-          modal.classList.add('hidden');
-          modal.classList.remove('flex');
-        }
+        if (e.target === modal) modal.classList.remove('open');
       });
 
-      // 初期レンダリング
+      // 初期状態セット & 全描画
       setPresetValue(CONFIG.go.types.int8.initial, '初期状態');
     });
   </script>
