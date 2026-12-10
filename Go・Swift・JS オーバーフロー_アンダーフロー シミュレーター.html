@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Go / Swift / JS オーバーフロー & アンダーフロー シミュレーター</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#172033',
+              950: '#0b1120',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* カスタムスクロールバーと微細なアニメーション */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+
+    @keyframes pulseFlip {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.18); box-shadow: 0 0 12px rgba(99, 102, 241, 0.7); }
+      100% { transform: scale(1); }
+    }
+    .bit-flipped {
+      animation: pulseFlip 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes shakeError {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-5px); }
+      40%, 80% { transform: translateX(5px); }
+    }
+    .shake-crash {
+      animation: shakeError 0.4s ease-in-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- ヘッダー -->
+  <header class="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            オーバーフロー & アンダーフロー シミュレーター
+            <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              Go / Swift / JS
+            </span>
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block">言語仕様ごとの数値境界・ビット反転・ランタイムトラップ・IEEE 754 挙動比較</p>
+        </div>
+      </div>
+
+      <!-- 言語比較クイックガイドモーダルボタン -->
+      <button id="btnCompareModal" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium border border-slate-700 transition flex items-center gap-1.5 shrink-0">
+        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+        <span>3言語仕様比較表</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 言語選択タブ -->
+    <section class="grid grid-cols-3 gap-2 sm:gap-4 p-1.5 bg-slate-900 rounded-2xl border border-slate-800">
+      <button data-lang="go" class="lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all">
+        <span class="w-7 h-7 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center font-mono font-bold text-xs border border-cyan-500/30">Go</span>
+        <div class="text-center sm:text-left">
+          <div class="text-slate-100">Go (Golang)</div>
+          <div class="text-[11px] text-slate-400 hidden md:block">暗黙的ラップアラウンド (2の補数)</div>
+        </div>
+      </button>
+
+      <button data-lang="swift" class="lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all">
+        <span class="w-7 h-7 rounded-lg bg-orange-500/15 text-orange-400 flex items-center justify-center font-mono font-bold text-xs border border-orange-500/30">Sw</span>
+        <div class="text-center sm:text-left">
+          <div class="text-slate-100">Swift</div>
+          <div class="text-[11px] text-slate-400 hidden md:block">実行時トラップ / 明示的 &+ 演算子</div>
+        </div>
+      </button>
+
+      <button data-lang="js" class="lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all">
+        <span class="w-7 h-7 rounded-lg bg-amber-400/15 text-amber-300 flex items-center justify-center font-mono font-bold text-xs border border-amber-400/30">JS</span>
+        <div class="text-center sm:text-left">
+          <div class="text-slate-100">JavaScript</div>
+          <div class="text-[11px] text-slate-400 hidden md:block">IEEE 754 精度落ち / Inf / BigInt</div>
+        </div>
+      </button>
+    </section>
+
+    <!-- コントロール & ビジュアライザー 2カラムレイアウト -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- 左カラム: データ型選択 & 操作コントロール (5カラム) -->
+      <div class="lg:col-span-5 space-y-6">
+
+        <!-- データ型 & 演算モード選択カード -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+              データ型と演算モード
+            </h2>
+            <span id="typeBadge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+              8-bit Signed
+            </span>
+          </div>
+
+          <!-- 型ボタンコンテナ -->
+          <div id="typeSelectorContainer" class="grid grid-cols-2 gap-2"></div>
+
+          <!-- Swift専用演算子トグル -->
+          <div id="swiftOperatorPanel" class="hidden pt-2 border-t border-slate-800/80 space-y-2">
+            <label class="text-xs font-medium text-slate-400 block">Swift 算術演算子モード:</label>
+            <div class="grid grid-cols-2 gap-2">
+              <button data-op-mode="standard" class="swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition">
+                <div class="font-bold">標準 (+, -, *)</div>
+                <div class="text-[11px] opacity-75">境界超過でランタイム停止</div>
+              </button>
+              <button data-op-mode="wrapping" class="swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition">
+                <div class="font-bold">オーバーフロー (&+, &-, &*)</div>
+                <div class="text-[11px] opacity-75">ビット折り返しを許可</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 型の範囲情報 -->
+          <div class="bg-slate-950/70 rounded-xl p-3 border border-slate-800/80 text-xs space-y-1.5 font-mono">
+            <div class="flex justify-between">
+              <span class="text-slate-400">最小値 (Min):</span>
+              <span id="infoMin" class="text-slate-200">-128</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">最大値 (Max):</span>
+              <span id="infoMax" class="text-slate-200">127</span>
+            </div>
+            <div class="pt-1 border-t border-slate-800/60 text-slate-400 font-sans leading-relaxed" id="infoDesc">
+              符号付き8ビット整数。127に1を足すと最上位ビット(符号ビット)が立ち、-128にラップアラウンドします。
+            </div>
+          </div>
+        </div>
+
+        <!-- 境界プリセット & 算術操作カード -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-5">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">境界値クイックプリセット</h3>
+            <div id="presetContainer" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <div class="border-t border-slate-800/80 pt-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">ステップ演算実行</h3>
+            <div class="grid grid-cols-4 gap-2 mb-3">
+              <button data-action="sub1" class="op-btn py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-100 font-mono font-semibold text-sm border border-slate-700 transition">
+                - 1
+              </button>
+              <button data-action="add1" class="op-btn py-2.5 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-mono font-semibold text-sm shadow-lg shadow-indigo-600/20 transition">
+                + 1
+              </button>
+              <button data-action="div2" class="op-btn py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-100 font-mono font-semibold text-sm border border-slate-700 transition">
+                ÷ 2
+              </button>
+              <button data-action="mul2" class="op-btn py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-100 font-mono font-semibold text-sm border border-slate-700 transition">
+                × 2
+              </button>
+            </div>
+
+            <!-- カスタム値加算/減算 -->
+            <div class="flex items-center gap-2">
+              <input type="text" id="customDeltaInput" value="10" placeholder="任意の数値 (例: 10)" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono text-slate-100 focus:outline-none focus:border-indigo-500">
+              <button id="btnCustomSub" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs font-semibold border border-slate-700 transition">
+                - N
+              </button>
+              <button id="btnCustomAdd" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono text-xs font-semibold border border-slate-700 transition">
+                + N
+              </button>
+            </div>
+          </div>
+
+          <!-- リセット / クラッシュ復旧ボタン -->
+          <div class="pt-1 flex justify-end">
+            <button id="btnReset" class="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              初期値にリセット
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右カラム: ステータス表示・ビットビジュアライザー・生成コード (7カラム) -->
+      <div class="lg:col-span-7 space-y-6">
+
+        <!-- 現在の値 & 状態フィードバックカード -->
+        <div id="statusCard" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl transition-colors duration-300">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div class="flex items-center gap-2.5">
+              <span id="statusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                正常 (Normal)
+              </span>
+              <span id="lastOpLabel" class="text-xs font-mono text-slate-400">初期状態</span>
+            </div>
+
+            <!-- Swiftトラップ時の復旧アクション -->
+            <button id="btnRecoverCrash" class="hidden px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold shadow-lg shadow-rose-500/20 transition">
+              プロセス再起動 (リセット)
+            </button>
+          </div>
+
+          <!-- メイン数値ディスプレイ (10進数) -->
+          <div class="bg-slate-950/80 border border-slate-800/90 rounded-xl p-4 mb-4">
+            <div class="text-xs text-slate-400 mb-1 flex justify-between">
+              <span>現在の値 (10進数 / Decimal)</span>
+              <span id="mathIdealLabel" class="font-mono text-slate-500"></span>
+            </div>
+            <div id="decimalDisplay" class="text-2xl sm:text-4xl font-mono font-bold text-white break-all tracking-tight">
+              127
+            </div>
+          </div>
+
+          <!-- 16進数 & 解説メッセージ -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+              <div class="text-[11px] text-slate-400 mb-0.5">16進数表現 (Hexadecimal)</div>
+              <div id="hexDisplay" class="text-sm sm:text-base font-mono font-semibold text-cyan-300 break-all">
+                0x7F
+              </div>
+            </div>
+            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+              <div class="text-[11px] text-slate-400 mb-0.5">直前の演算履歴</div>
+              <div id="historyDisplay" class="text-sm font-mono text-slate-300 truncate">
+                -
+              </div>
+            </div>
+          </div>
+
+          <!-- 挙動の詳細解説ボックス -->
+          <div id="explanationBox" class="p-3.5 rounded-xl bg-slate-800/50 border border-slate-700/60 text-xs sm:text-sm text-slate-200 leading-relaxed flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <span id="explanationText">現在の値は型の有効範囲内に収まっています。境界値付近で加算・減算を試してください。</span>
+            <button id="btnInlineReset" class="hidden shrink-0 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow transition">
+              状態をリセット
+            </button>
+          </div>
+        </div>
+
+        <!-- ビットレベル ビジュアライザー -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+              <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+              </svg>
+              メモリ・ビット表現 (Bit-Level Visualizer)
+            </h3>
+            <div id="bitLegend" class="flex items-center gap-3 text-[11px] text-slate-400">
+              <!-- JSで動的に凡例を挿入 -->
+            </div>
+          </div>
+
+          <!-- ビットグリッド描画領域 -->
+          <div id="bitVisualizerContainer" class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 overflow-x-auto">
+            <!-- JSでビットセルを生成 -->
+          </div>
+
+          <div id="carryNote" class="text-xs text-slate-400 font-mono flex items-center gap-2 hidden">
+            <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold">CARRY / OVERFLOW</span>
+            <span id="carryNoteText">最上位ビットからの桁あふれ(キャリーアウト)が発生しました。</span>
+          </div>
+        </div>
+
+        <!-- ライブコードスニペット & 実行出力 -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+          <div class="px-5 py-3 bg-slate-800/60 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div class="flex gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80"></span>
+              </div>
+              <span id="codeFilename" class="ml-2 text-xs font-mono text-slate-300">main.go</span>
+            </div>
+            <button id="btnCopyCode" class="px-2.5 py-1 rounded-lg bg-slate-700/70 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+              <span id="copyBtnText">コードをコピー</span>
+            </button>
+          </div>
+
+          <div class="p-4 bg-slate-950 font-mono text-xs sm:text-sm overflow-x-auto">
+            <pre id="codeBlock" class="text-slate-200 leading-relaxed"></pre>
+          </div>
+
+          <!-- 実行コンソール出力 -->
+          <div class="px-5 py-3 bg-slate-900 border-t border-slate-800/90">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">標準出力 / ランタイム挙動 (Console Output)</div>
+            <pre id="consoleOutput" class="font-mono text-xs text-emerald-400 whitespace-pre-wrap"></pre>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- 3言語仕様比較モーダル -->
+  <div id="compareModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <h3 class="text-base sm:text-lg font-bold text-white">Go / Swift / JavaScript 数値オーバーフロー・アンダーフロー仕様比較</h3>
+        <button id="btnCloseModal" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-6 overflow-y-auto space-y-4 text-sm">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-700 text-slate-300 text-xs uppercase">
+                <th class="py-3 px-3">比較項目</th>
+                <th class="py-3 px-3 text-cyan-400">Go (Golang)</th>
+                <th class="py-3 px-3 text-orange-400">Swift</th>
+                <th class="py-3 px-3 text-amber-300">JavaScript</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800 text-slate-300 text-xs sm:text-sm">
+              <tr>
+                <td class="py-3 px-3 font-semibold text-slate-200">整数オーバーフロー<br><span class="text-xs text-slate-400">(例: 127 + 1 in int8)</span></td>
+                <td class="py-3 px-3"><span class="text-amber-300 font-semibold">ラップアラウンド (-128)</span><br>実行時エラーにならず2の補数で折り返す（定数式のみコンパイルエラー）。</td>
+                <td class="py-3 px-3"><span class="text-rose-400 font-semibold">実行時クラッシュ (Trap)</span><br>安全のため即座に停止。折り返すには <code class="bg-slate-800 px-1 rounded">&+</code> を使う。</td>
+                <td class="py-3 px-3"><span class="text-purple-400 font-semibold">精度落ち / BigInt拡張</span><br>通常のNumberは浮動小数点のため <code class="bg-slate-800 px-1 rounded">2^53-1</code> 超で下位ビットが丸められる。</td>
+              </tr>
+              <tr>
+                <td class="py-3 px-3 font-semibold text-slate-200">符号なしアンダーフロー<br><span class="text-xs text-slate-400">(例: 0 - 1 in uint8)</span></td>
+                <td class="py-3 px-3">最大値 (<code class="bg-slate-800 px-1 rounded">255</code>) へラップアラウンド。</td>
+                <td class="py-3 px-3">標準 <code class="bg-slate-800 px-1 rounded">-</code> はクラッシュ。<code class="bg-slate-800 px-1 rounded">&-</code> で <code class="bg-slate-800 px-1 rounded">255</code> へ折り返し。</td>
+                <td class="py-3 px-3">負の数値 (<code class="bg-slate-800 px-1 rounded">-1</code>) になる（TypedArray <code class="bg-slate-800 px-1 rounded">Uint8Array</code> のみラップアラウンド）。</td>
+              </tr>
+              <tr>
+                <td class="py-3 px-3 font-semibold text-slate-200">浮動小数点オーバーフロー<br><span class="text-xs text-slate-400">(IEEE 754 倍精度)</span></td>
+                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">+Inf</code> / <code class="bg-slate-800 px-1 rounded">-Inf</code> になる（クラッシュしない）。</td>
+                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">Double.infinity</code> (<code class="bg-slate-800 px-1 rounded">inf</code>) になる。</td>
+                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">Infinity</code> / <code class="bg-slate-800 px-1 rounded">-Infinity</code> になる。</td>
+              </tr>
+              <tr>
+                <td class="py-3 px-3 font-semibold text-slate-200">浮動小数点アンダーフロー<br><span class="text-xs text-slate-400">(最小正数より小さい値)</span></td>
+                <td class="py-3 px-3">非正規化数を経て <code class="bg-slate-800 px-1 rounded">0.0</code> にフラッシュ。</td>
+                <td class="py-3 px-3">非正規化数を経て <code class="bg-slate-800 px-1 rounded">0.0</code> になる。</td>
+                <td class="py-3 px-3"><code class="bg-slate-800 px-1 rounded">Number.MIN_VALUE</code> (5e-324) を <code class="bg-slate-800 px-1 rounded">/ 2</code> すると <code class="bg-slate-800 px-1 rounded">0</code> になる。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Go / Swift / JavaScript オーバーフロー・アンダーフローシミュレーター
+     * 各言語の型システムとビット演算・IEEE 754仕様を忠実にエミュレートします。
+     */
+
+    // =========================================================================
+    // 1. 言語およびデータ型定義
+    // =========================================================================
+    const CONFIG = {
+      go: {
+        name: 'Go',
+        filename: 'main.go',
+        types: {
+          int8: {
+            label: 'int8',
+            badge: '8-bit Signed',
+            kind: 'int',
+            bits: 8,
+            signed: true,
+            min: -128n,
+            max: 127n,
+            initial: 126n,
+            desc: '符号付き8ビット整数 (-128 〜 127)。Goでは実行時の整数オーバーフローはエラーにならず、2の補数表現に従って静かにラップアラウンドします。',
+            presets: [
+              { label: '最大値 (127)', val: 127n },
+              { label: '最大値-1 (126)', val: 126n },
+              { label: 'ゼロ (0)', val: 0n },
+              { label: '最小値 (-128)', val: -128n },
+            ]
+          },
+          uint8: {
+            label: 'uint8 (byte)',
+            badge: '8-bit Unsigned',
+            kind: 'int',
+            bits: 8,
+            signed: false,
+            min: 0n,
+            max: 255n,
+            initial: 254n,
+            desc: '符号なし8ビット整数 (0 〜 255)。255 + 1 は 0 に、0 - 1 は 255 にラップアラウンドします。',
+            presets: [
+              { label: '最大値 (255)', val: 255n },
+              { label: '最大値-1 (254)', val: 254n },
+              { label: '1', val: 1n },
+              { label: '最小値 (0)', val: 0n },
+            ]
+          },
+          int32: {
+            label: 'int32 (rune)',
+            badge: '32-bit Signed',
+            kind: 'int',
+            bits: 32,
+            signed: true,
+            min: -2147483648n,
+            max: 2147483647n,
+            initial: 2147483646n,
+            desc: '符号付き32ビット整数。2,147,483,647 に 1 を足すと -2,147,483,648 に反転します（2038年問題と同じ構造）。',
+            presets: [
+              { label: '最大値 (2³¹-1)', val: 2147483647n },
+              { label: 'ゼロ (0)', val: 0n },
+              { label: '最小値 (-2³¹)', val: -2147483648n },
+            ]
+          },
+          float64: {
+            label: 'float64',
+            badge: 'IEEE 754 Double',
+            kind: 'float',
+            bits: 64,
+            min: -Number.MAX_VALUE,
+            max: Number.MAX_VALUE,
+            initial: 1.7976931348623157e+308,
+            desc: 'IEEE 754 倍精度浮動小数点数。最大値を超えると +Inf（無限大）に、最小正の非正規化数 (5e-324) を下回ると 0.0 にアンダーフローします。',
+            presets: [
+              { label: 'MaxFloat64', val: Number.MAX_VALUE },
+              { label: 'SmallestNonzero', val: Number.MIN_VALUE },
+              { label: '1.0', val: 1.0 },
+              { label: '-MaxFloat64', val: -Number.MAX_VALUE },
+            ]
+          }
+        }
+      },
+      swift: {
+        name: 'Swift',
+        filename: 'main.swift',
+        types: {
+          Int8: {
+            label: 'Int8',
+            badge: '8-bit Signed',
+            kind: 'int',
+            bits: 8,
+            signed: true,
+            min: -128n,
+            max: 127n,
+            initial: 126n,
+            desc: 'Swiftの標準演算子 (+, -) はオーバーフローを検知すると安全のためプログラムを即座にクラッシュ(Trap)させます。折り返すには &+ / &- を使います。',
+            presets: [
+              { label: 'Int8.max (127)', val: 127n },
+              { label: '126', val: 126n },
+              { label: '0', val: 0n },
+              { label: 'Int8.min (-128)', val: -128n },
+            ]
+          },
+          UInt8: {
+            label: 'UInt8',
+            badge: '8-bit Unsigned',
+            kind: 'int',
+            bits: 8,
+            signed: false,
+            min: 0n,
+            max: 255n,
+            initial: 1n,
+            desc: '符号なし8ビット整数。0 から 1 を引くと標準の - ではランタイムエラーで停止し、&- を使うと 255 にラップアラウンドします。',
+            presets: [
+              { label: 'UInt8.max (255)', val: 255n },
+              { label: '1', val: 1n },
+              { label: 'UInt8.min (0)', val: 0n },
+            ]
+          },
+          Int32: {
+            label: 'Int32',
+            badge: '32-bit Signed',
+            kind: 'int',
+            bits: 32,
+            signed: true,
+            min: -2147483648n,
+            max: 2147483647n,
+            initial: 2147483647n,
+            desc: '符号付き32ビット整数。標準演算子とオーバーフロー演算子 (&+, &-) の挙動の違いを確認できます。',
+            presets: [
+              { label: 'Int32.max', val: 2147483647n },
+              { label: '0', val: 0n },
+              { label: 'Int32.min', val: -2147483648n },
+            ]
+          },
+          Double: {
+            label: 'Double',
+            badge: 'IEEE 754 Double',
+            kind: 'float',
+            bits: 64,
+            min: -Number.MAX_VALUE,
+            max: Number.MAX_VALUE,
+            initial: Number.MIN_VALUE,
+            desc: 'Swiftの浮動小数点数 (Double) は整数と異なり、境界を超えてもクラッシュせず Double.infinity や 0.0 になります。',
+            presets: [
+              { label: 'greatestFiniteMagnitude', val: Number.MAX_VALUE },
+              { label: 'leastNonzeroMagnitude', val: Number.MIN_VALUE },
+              { label: '1.0', val: 1.0 },
+            ]
+          }
+        }
+      },
+      js: {
+        name: 'JavaScript',
+        filename: 'index.js',
+        types: {
+          NumberSafe: {
+            label: 'Number (安全整数境界)',
+            badge: 'IEEE 754 (53-bit仮数部)',
+            kind: 'js_safe',
+            bits: 64,
+            min: Number.MIN_SAFE_INTEGER,
+            max: Number.MAX_SAFE_INTEGER,
+            initial: Number.MAX_SAFE_INTEGER - 1,
+            desc: 'JSのNumberはすべて64bit浮動小数点数です。MAX_SAFE_INTEGER (2⁵³-1 = 9007199254740991) を超えると仮数部のビットが足りず、+1しても値が変わらない「精度落ち」が発生します。',
+            presets: [
+              { label: 'MAX_SAFE_INTEGER', val: Number.MAX_SAFE_INTEGER },
+              { label: 'MAX_SAFE - 1', val: Number.MAX_SAFE_INTEGER - 1 },
+              { label: 'MIN_SAFE_INTEGER', val: Number.MIN_SAFE_INTEGER },
+            ]
+          },
+          NumberExtreme: {
+            label: 'Number (最大/最小極限)',
+            badge: 'IEEE 754 Double',
+            kind: 'float',
+            bits: 64,
+            min: -Number.MAX_VALUE,
+            max: Number.MAX_VALUE,
+            initial: Number.MAX_VALUE,
+            desc: 'Number.MAX_VALUE (約1.79e+308) を超えると Infinity になり、Number.MIN_VALUE (5e-324) を2で割るとアンダーフローして 0 になります。',
+            presets: [
+              { label: 'Number.MAX_VALUE', val: Number.MAX_VALUE },
+              { label: 'Number.MIN_VALUE', val: Number.MIN_VALUE },
+              { label: '1.0', val: 1.0 },
+            ]
+          },
+          BigInt: {
+            label: 'BigInt (任意精度整数)',
+            badge: 'Arbitrary Precision',
+            kind: 'bigint',
+            bits: 64,
+            min: null,
+            max: null,
+            initial: 9007199254740991n,
+            desc: 'BigInt はメモリが許す限り桁数に上限がないため、MAX_SAFE_INTEGER を超えてもオーバーフローや精度落ちが一切発生しません（小数点以下は切り捨て）。',
+            presets: [
+              { label: '2⁵³ - 1 (MAX_SAFE)', val: 9007199254740991n },
+              { label: '2⁶⁴ (1844京...)', val: 18446744073709551616n },
+              { label: '0n', val: 0n },
+            ]
+          }
+        }
+      }
+    };
+
+    // =========================================================================
+    // 2. アプリケーション状態管理
+    // =========================================================================
+    const state = {
+      lang: 'go',
+      typeKey: 'int8',
+      swiftOpMode: 'standard', // 'standard' | 'wrapping'
+      value: 126n,
+      lastValidValue: 126n,
+      prevBits: null,
+      status: 'normal', // 'normal' | 'overflow' | 'underflow' | 'crash' | 'precision_loss'
+      crashed: false,
+      lastOpText: '初期状態',
+      historyText: '-',
+      mathIdealText: '',
+      explanation: '',
+      carryOccurred: false,
+    };
+
+    // =========================================================================
+    // 3. ビット変換ユーティリティ
+    // =========================================================================
+
+    // 値を型仕様に合わせて正規化（BigInt と Number の混在による TypeError を防止）
+    function normalizeValueForSpec(rawVal, spec) {
+      if (spec.kind === 'int' || spec.kind === 'bigint') {
+        if (typeof rawVal === 'bigint') return rawVal;
+        const num = Number(rawVal);
+        if (!Number.isFinite(num)) return spec.initial;
+        return BigInt(Math.trunc(num));
+      } else {
+        if (typeof rawVal === 'number') return rawVal;
+        return Number(rawVal);
+      }
+    }
+
+    // BigIntを指定ビット幅の2進数配列 (MSB -> LSB) に変換
+    function intToBits(val, bits) {
+      const bigVal = typeof val === 'bigint' ? val : BigInt(Math.trunc(Number(val) || 0));
+      const mask = (1n << BigInt(bits)) - 1n;
+      const unsigned = bigVal & mask;
+      const arr = [];
+      for (let i = bits - 1; i >= 0; i--) {
+        arr.push(Number((unsigned >> BigInt(i)) & 1n));
+      }
+      return arr;
+    }
+
+    // BigIntを16進数文字列に変換
+    function intToHex(val, bits) {
+      const bigVal = typeof val === 'bigint' ? val : BigInt(Math.trunc(Number(val) || 0));
+      const mask = (1n << BigInt(bits)) - 1n;
+      const unsigned = bigVal & mask;
+      const hexDigits = Math.ceil(bits / 4);
+      return '0x' + unsigned.toString(16).toUpperCase().padStart(hexDigits, '0');
+    }
+
+    // Float64 (JS Number) を IEEE 754 64ビット配列 [sign(1), exp(11), mantissa(52)] とHexに変換
+    function float64ToBitsAndHex(num) {
+      const buffer = new ArrayBuffer(8);
+      const view = new DataView(buffer);
+      view.setFloat64(0, num, false); // Big Endian
+      const bits = [];
+      let hex = '0x';
+      for (let byteIdx = 0; byteIdx < 8; byteIdx++) {
+        const b = view.getUint8(byteIdx);
+        hex += b.toString(16).toUpperCase().padStart(2, '0');
+        for (let bitIdx = 7; bitIdx >= 0; bitIdx--) {
+          bits.push((b >> bitIdx) & 1);
+        }
+      }
+      return { bits, hex };
+    }
+
+    // =========================================================================
+    // 4. 算術演算 & 言語仕様エミュレーションエンジン
+    // =========================================================================
+
+    function getCurrentTypeSpec() {
+      return CONFIG[state.lang].types[state.typeKey];
+    }
+
+    // 言語切り替えの集中ハンドラ
+    function switchLanguage(nextLang) {
+      if (!CONFIG[nextLang]) return;
+      const firstTypeKey = Object.keys(CONFIG[nextLang].types)[0];
+      state.lang = nextLang;
+      state.typeKey = firstTypeKey;
+      state.crashed = false;
+      state.prevBits = null;
+      const spec = getCurrentTypeSpec();
+      setPresetValue(spec.initial, `${CONFIG[nextLang].name} (${spec.label}) に切替`);
+    }
+
+    // データ型切り替えの集中ハンドラ
+    function switchType(nextTypeKey) {
+      const langTypes = CONFIG[state.lang].types;
+      if (!langTypes[nextTypeKey]) return;
+      state.typeKey = nextTypeKey;
+      state.crashed = false;
+      state.prevBits = null;
+      const spec = getCurrentTypeSpec();
+      setPresetValue(spec.initial, `${spec.label} に切替`);
+    }
+
+    // 値の初期化・プリセット適用
+    function setPresetValue(newVal, label = 'プリセット設定') {
+      const spec = getCurrentTypeSpec();
+      const safeVal = normalizeValueForSpec(newVal, spec);
+      state.prevBits = null; // プリセット・切替時はビット反転アニメーションをリセット
+      state.value = safeVal;
+      state.lastValidValue = safeVal;
+      state.crashed = false;
+      state.status = 'normal';
+      state.carryOccurred = false;
+      state.lastOpText = label;
+      state.historyText = `セット: ${formatValue(safeVal, spec)}`;
+      state.mathIdealText = '';
+      state.explanation = spec.desc;
+      renderAll();
+    }
+
+    // 現在の値のビット配列取得
+    function getCurrentBitArray() {
+      const spec = getCurrentTypeSpec();
+      const safeVal = normalizeValueForSpec(state.value, spec);
+      if (spec.kind === 'int') {
+        return intToBits(safeVal, spec.bits);
+      } else if (spec.kind === 'float' || spec.kind === 'js_safe') {
+        return float64ToBitsAndHex(Number(safeVal)).bits;
+      } else {
+        // BigInt (下位64ビットを表示)
+        return intToBits(safeVal, 64);
+      }
+    }
+
+    // 値を表示用文字列にフォーマット
+    function formatValue(val, spec) {
+      const safeVal = normalizeValueForSpec(val, spec);
+      if (spec.kind === 'int') {
+        return safeVal.toString();
+      }
+      if (spec.kind === 'bigint') {
+        return safeVal.toString() + 'n';
+      }
+      const num = Number(safeVal);
+      if (Number.isNaN(num)) return 'NaN';
+      if (num === Infinity) return state.lang === 'go' ? '+Inf' : (state.lang === 'swift' ? 'Double.infinity (inf)' : 'Infinity');
+      if (num === -Infinity) return state.lang === 'go' ? '-Inf' : (state.lang === 'swift' ? '-Double.infinity (-inf)' : '-Infinity');
+      if (Object.is(num, -0)) return '-0.0';
+      if (num === 0) return state.lang === 'js' ? '0' : '0.0';
+      return num.toString();
+    }
+
+    // 演算実行ハンドラ
+    function applyOperation(op, deltaRaw = 1) {
+      if (state.crashed) {
+        // クラッシュ状態では操作をブロック（シェイク演出）
+        const card = document.getElementById('statusCard');
+        card.classList.remove('shake-crash');
+        void card.offsetWidth;
+        card.classList.add('shake-crash');
+        return;
+      }
+
+      const spec = getCurrentTypeSpec();
+      state.prevBits = getCurrentBitArray();
+      state.carryOccurred = false;
+
+      // 1) 固定長整数 (Go: int8/uint8/int32, Swift: Int8/UInt8/Int32)
+      if (spec.kind === 'int') {
+        let delta;
+        try {
+          const parsed = Number(deltaRaw);
+          delta = Number.isFinite(parsed) ? BigInt(Math.trunc(parsed)) : 1n;
+        } catch {
+          delta = 1n;
+        }
+
+        const prevVal = normalizeValueForSpec(state.value, spec);
+        let ideal;
+        let opSymbol;
+
+        if (op === 'add') { ideal = prevVal + delta; opSymbol = `+ ${delta}`; }
+        else if (op === 'sub') { ideal = prevVal - delta; opSymbol = `- ${delta}`; }
+        else if (op === 'mul') { ideal = prevVal * 2n; opSymbol = `* 2`; }
+        else if (op === 'div') { ideal = prevVal / 2n; opSymbol = `/ 2`; }
+
+        state.lastOpText = `演算: ${opSymbol}`;
+        state.mathIdealText = `数学上の理想値: ${ideal.toString()}`;
+
+        // 範囲チェック
+        const isOverMax = ideal > spec.max;
+        const isUnderMin = ideal < spec.min;
+
+        if (isOverMax || isUnderMin) {
+          // Swift標準演算子の場合はランタイムクラッシュ！
+          if (state.lang === 'swift' && state.swiftOpMode === 'standard') {
+            state.lastValidValue = prevVal;
+            state.crashed = true;
+            state.status = 'crash';
+            state.historyText = `${prevVal} ${opSymbol} → 💥 CRASH`;
+            state.explanation = `【Swift 実行時トラップ】${spec.label} の有効範囲 (${spec.min} 〜 ${spec.max}) を超える演算 (${ideal}) が標準演算子で行われたため、Swiftランタイムが安全のためにプロセスを強制終了しました。「オーバーフロー (&+, &-)」モードに切り替えるかリセットしてください。`;
+            renderAll();
+            return;
+          }
+
+          // ラップアラウンド計算 (2の補数モジュロ演算)
+          const bitsBig = BigInt(spec.bits);
+          const mod = 1n << bitsBig;
+          const mask = mod - 1n;
+          let wrapped = ideal & mask;
+          if (spec.signed && wrapped >= (1n << (bitsBig - 1n))) {
+            wrapped -= mod;
+          }
+
+          state.value = wrapped;
+          state.lastValidValue = wrapped;
+          state.carryOccurred = true;
+          state.status = isOverMax ? 'overflow' : 'underflow';
+          state.historyText = `${prevVal} ${opSymbol} → ${wrapped}`;
+
+          const modeText = state.lang === 'swift' ? 'Swiftのオーバーフロー演算子 (&+, &-)' : 'Goの整数演算仕様';
+          if (isOverMax) {
+            state.explanation = `【オーバーフロー / ラップアラウンド】${modeText}により、最大値 ${spec.max} を超えたビットが桁あふれし、最小値側 (${wrapped}) へ折り返しました。`;
+          } else {
+            state.explanation = `【アンダーフロー / ラップアラウンド】${modeText}により、最小値 ${spec.min} を下回ったためビットが反転し、最大値側 (${wrapped}) へ折り返しました。`;
+          }
+        } else {
+          state.value = ideal;
+          state.lastValidValue = ideal;
+          state.status = 'normal';
+          state.historyText = `${prevVal} ${opSymbol} → ${ideal}`;
+          state.explanation = `有効範囲 (${spec.min} 〜 ${spec.max}) 内の正常な演算です。ビットの変化を確認してください。`;
+        }
+      }
+
+      // 2) JS Number 安全整数境界モード
+      else if (spec.kind === 'js_safe') {
+        const delta = Number(deltaRaw) || 1;
+        const prevVal = Number(normalizeValueForSpec(state.value, spec));
+        let nextVal;
+        let idealBig;
+        let opSymbol;
+
+        const prevBig = BigInt(Math.trunc(prevVal));
+        const deltaBig = BigInt(Math.trunc(delta));
+
+        if (op === 'add') { nextVal = prevVal + delta; idealBig = prevBig + deltaBig; opSymbol = `+ ${delta}`; }
+        else if (op === 'sub') { nextVal = prevVal - delta; idealBig = prevBig - deltaBig; opSymbol = `- ${delta}`; }
+        else if (op === 'mul') { nextVal = prevVal * 2; idealBig = prevBig * 2n; opSymbol = `* 2`; }
+        else if (op === 'div') { nextVal = Math.trunc(prevVal / 2); idealBig = prevBig / 2n; opSymbol = `/ 2`; }
+
+        state.value = nextVal;
+        state.lastValidValue = nextVal;
+        state.lastOpText = `演算: ${opSymbol}`;
+        state.mathIdealText = `数学上の正確な整数: ${idealBig.toString()}`;
+        state.historyText = `${prevVal} ${opSymbol} → ${nextVal}`;
+
+        if (BigInt(Math.trunc(nextVal)) !== idealBig || Math.abs(nextVal) > Number.MAX_SAFE_INTEGER) {
+          state.status = 'precision_loss';
+          state.carryOccurred = true;
+          const stalled = (nextVal === prevVal && delta !== 0);
+          state.explanation = stalled
+            ? `【JavaScript 精度落ち・値停滞 (Precision Stall)】${prevVal} に ${delta} を足しても IEEE 754 倍精度浮動小数点数の仮数部(53bit)の最小単位 (ULP = 2) に満たないため丸められ、値が ${nextVal} のまま変化しません！`
+            : `【JavaScript 精度落ち (Precision Loss)】MAX_SAFE_INTEGER (9007199254740991) を超えたため仮数部53ビットで1の位を表現できなくなっています。さらに + 1 を押すと値が変化しなくなる現象を確認できます。`;
+        } else {
+          state.status = 'normal';
+          state.explanation = `安全整数範囲内 (±9,007,199,254,740,991) のため、1の位まで正確に表現されています。`;
+        }
+      }
+
+      // 3) 浮動小数点数 (Go float64 / Swift Double / JS Number 極限)
+      else if (spec.kind === 'float') {
+        const delta = Number(deltaRaw) || 1;
+        const prevVal = Number(normalizeValueForSpec(state.value, spec));
+        let nextVal;
+        let opSymbol;
+
+        if (op === 'add') { nextVal = prevVal + delta; opSymbol = `+ ${delta}`; }
+        else if (op === 'sub') { nextVal = prevVal - delta; opSymbol = `- ${delta}`; }
+        else if (op === 'mul') { nextVal = prevVal * 2; opSymbol = `* 2`; }
+        else if (op === 'div') { nextVal = prevVal / 2; opSymbol = `/ 2`; }
+
+        state.value = nextVal;
+        state.lastValidValue = nextVal;
+        state.lastOpText = `演算: ${opSymbol}`;
+        state.mathIdealText = '';
+        state.historyText = `${formatValue(prevVal, spec)} ${opSymbol} → ${formatValue(nextVal, spec)}`;
+
+        if (!Number.isFinite(nextVal) && Number.isFinite(prevVal)) {
+          state.status = 'overflow';
+          state.carryOccurred = true;
+          state.explanation = `【浮動小数点オーバーフロー】表現可能な最大有限値 (約 1.797e+308) を超えたため、IEEE 754 仕様に基づき指数部がすべて 1 の「無限大 (${formatValue(nextVal, spec)})」に飽和しました。`;
+        } else if (nextVal === 0 && prevVal !== 0) {
+          state.status = 'underflow';
+          state.carryOccurred = true;
+          state.explanation = `【浮動小数点アンダーフロー】表現可能な最小の正の非正規化数 (約 4.94e-324) を下回ったため、すべてのビットが 0 にフラッシュされ「ゼロ (${formatValue(nextVal, spec)})」になりました。`;
+        } else if (Math.abs(nextVal) > 0 && Math.abs(nextVal) < 2.2250738585072014e-308) {
+          state.status = 'underflow';
+          state.explanation = `【非正規化数領域 (Subnormal / Gradual Underflow)】通常の指数部最小値を下回り、仮数部のビットを右シフトして桁を保つ「段階的アンダーフロー」領域に入っています。さらに / 2 を続けると 0 になります。`;
+        } else {
+          state.status = 'normal';
+          state.explanation = `IEEE 754 倍精度浮動小数点数の正規化数として正常に表現されています。最大値付近では「× 2」、最小正数付近では「÷ 2」を押すと境界を超えられます。`;
+        }
+      }
+
+      // 4) JavaScript BigInt
+      else if (spec.kind === 'bigint') {
+        let delta;
+        try {
+          const parsed = Number(deltaRaw);
+          delta = Number.isFinite(parsed) ? BigInt(Math.trunc(parsed)) : 1n;
+        } catch {
+          delta = 1n;
+        }
+
+        const prevVal = normalizeValueForSpec(state.value, spec);
+        let nextVal;
+        let opSymbol;
+
+        if (op === 'add') { nextVal = prevVal + delta; opSymbol = `+ ${delta}n`; }
+        else if (op === 'sub') { nextVal = prevVal - delta; opSymbol = `- ${delta}n`; }
+        else if (op === 'mul') { nextVal = prevVal * 2n; opSymbol = `* 2n`; }
+        else if (op === 'div') { nextVal = prevVal / 2n; opSymbol = `/ 2n`; }
+
+        state.value = nextVal;
+        state.lastValidValue = nextVal;
+        state.status = 'normal';
+        state.lastOpText = `演算: ${opSymbol}`;
+        state.mathIdealText = 'ビット幅自動拡張 (上限なし)';
+        state.historyText = `${prevVal}n ${opSymbol} → ${nextVal}n`;
+        state.explanation = `【BigInt 任意精度演算】BigIntは固定ビット幅を持たず必要に応じてメモリ領域を動的に拡張するため、どれだけ大きな数値になってもオーバーフローや精度落ちは発生しません。`;
+      }
+
+      renderAll();
+    }
+
+    // =========================================================================
+    // 5. UI レンダリング
+    // =========================================================================
+
+    function renderAll() {
+      renderLanguageTabs();
+      renderTypeSelector();
+      renderPresets();
+      renderStatusAndValues();
+      renderBitVisualizer();
+      renderCodeSnippet();
+    }
+
+    function renderLanguageTabs() {
+      document.querySelectorAll('.lang-tab').forEach(btn => {
+        const isSelected = btn.dataset.lang === state.lang;
+        if (isSelected) {
+          btn.className = 'lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all bg-slate-800 border border-indigo-500/60 shadow-lg shadow-indigo-500/10';
+        } else {
+          btn.className = 'lang-tab group relative flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3 py-3 px-3 rounded-xl font-semibold text-sm transition-all bg-transparent hover:bg-slate-800/50 border border-transparent opacity-70 hover:opacity-100';
+        }
+      });
+    }
+
+    function renderTypeSelector() {
+      const langConfig = CONFIG[state.lang];
+      const spec = getCurrentTypeSpec();
+
+      document.getElementById('typeBadge').textContent = spec.badge;
+      document.getElementById('infoMin').textContent = spec.min === null ? '-∞ (メモリ上限まで)' : formatValue(spec.min, spec);
+      document.getElementById('infoMax').textContent = spec.max === null ? '+∞ (メモリ上限まで)' : formatValue(spec.max, spec);
+      document.getElementById('infoDesc').textContent = spec.desc;
+
+      const container = document.getElementById('typeSelectorContainer');
+      container.innerHTML = '';
+
+      Object.entries(langConfig.types).forEach(([key, t]) => {
+        const active = key === state.typeKey;
+        const btn = document.createElement('button');
+        btn.className = active
+          ? 'px-3 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-bold bg-indigo-600/20 text-indigo-300 border border-indigo-500/60 text-left transition flex items-center justify-between'
+          : 'px-3 py-2.5 rounded-xl font-mono text-xs sm:text-sm font-medium bg-slate-950/70 hover:bg-slate-800 text-slate-300 border border-slate-800 text-left transition flex items-center justify-between';
+        btn.innerHTML = `<span>${t.label}</span><span class="text-[10px] opacity-60">${t.bits}b</span>`;
+        btn.onclick = () => switchType(key);
+        container.appendChild(btn);
+      });
+
+      // Swift 演算子パネル表示制御
+      const swiftPanel = document.getElementById('swiftOperatorPanel');
+      if (state.lang === 'swift' && spec.kind === 'int') {
+        swiftPanel.classList.remove('hidden');
+        document.querySelectorAll('.swift-op-btn').forEach(btn => {
+          const isMode = btn.dataset.opMode === state.swiftOpMode;
+          btn.className = isMode
+            ? 'swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition bg-orange-500/20 border-orange-500/60 text-orange-200'
+            : 'swift-op-btn px-3 py-2 rounded-xl text-xs font-mono border text-left transition bg-slate-950/60 border-slate-800 text-slate-400 hover:bg-slate-800';
+        });
+      } else {
+        swiftPanel.classList.add('hidden');
+      }
+
+      // トラップ状態に応じた演算ボタンの視覚的有効/無効切り替え
+      const actionBtns = document.querySelectorAll('.op-btn, #btnCustomAdd, #btnCustomSub');
+      actionBtns.forEach(btn => {
+        if (state.crashed) {
+          btn.classList.add('opacity-40', 'cursor-not-allowed');
+        } else {
+          btn.classList.remove('opacity-40', 'cursor-not-allowed');
+        }
+      });
+    }
+
+    function renderStatusAndValues() {
+      const spec = getCurrentTypeSpec();
+      const badge = document.getElementById('statusBadge');
+      const card = document.getElementById('statusCard');
+      const decEl = document.getElementById('decimalDisplay');
+      const hexEl = document.getElementById('hexDisplay');
+      const recoverBtn = document.getElementById('btnRecoverCrash');
+
+      document.getElementById('lastOpLabel').textContent = state.lastOpText;
+      document.getElementById('mathIdealLabel').textContent = state.mathIdealText;
+      document.getElementById('historyDisplay').textContent = state.historyText;
+      document.getElementById('explanationText').textContent = state.explanation;
+
+      const inlineResetBtn = document.getElementById('btnInlineReset');
+      if (state.crashed) {
+        inlineResetBtn.classList.remove('hidden');
+      } else {
+        inlineResetBtn.classList.add('hidden');
+      }
+
+      // ステータス別バッジ & カード枠線スタイル
+      const styles = {
+        normal: {
+          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
+          dotClass: 'w-2 h-2 rounded-full bg-emerald-400',
+          text: '正常 (Normal)',
+          cardBorder: 'border-slate-800'
+        },
+        overflow: {
+          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-amber-500/20 text-amber-300 border border-amber-500/40',
+          dotClass: 'w-2 h-2 rounded-full bg-amber-400 animate-ping',
+          text: 'オーバーフロー / ラップアラウンド (Overflow)',
+          cardBorder: 'border-amber-500/50'
+        },
+        underflow: {
+          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-cyan-500/20 text-cyan-300 border border-cyan-500/40',
+          dotClass: 'w-2 h-2 rounded-full bg-cyan-400 animate-ping',
+          text: 'アンダーフロー (Underflow)',
+          cardBorder: 'border-cyan-500/50'
+        },
+        precision_loss: {
+          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-purple-500/20 text-purple-300 border border-purple-500/40',
+          dotClass: 'w-2 h-2 rounded-full bg-purple-400 animate-ping',
+          text: '精度落ち (Precision Loss)',
+          cardBorder: 'border-purple-500/50'
+        },
+        crash: {
+          badgeClass: 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-rose-500/20 text-rose-300 border border-rose-500/50',
+          dotClass: 'w-2 h-2 rounded-full bg-rose-500 animate-ping',
+          text: '実行時クラッシュ / トラップ (Runtime Crash)',
+          cardBorder: 'border-rose-500/70'
+        }
+      };
+
+      const st = styles[state.status] || styles.normal;
+      badge.className = st.badgeClass;
+      badge.innerHTML = `<span class="${st.dotClass}"></span>${st.text}`;
+      card.className = `bg-slate-900/90 border ${st.cardBorder} rounded-2xl p-5 sm:p-6 shadow-xl transition-colors duration-300`;
+
+      if (state.crashed) {
+        decEl.textContent = 'Fatal error: Arithmetic overflow';
+        decEl.className = 'text-xl sm:text-2xl font-mono font-bold text-rose-400 break-all';
+        hexEl.textContent = 'SIGILL / EXC_BREAKPOINT';
+        recoverBtn.classList.remove('hidden');
+      } else {
+        decEl.textContent = formatValue(state.value, spec);
+        decEl.className = 'text-2xl sm:text-4xl font-mono font-bold text-white break-all tracking-tight';
+        recoverBtn.classList.add('hidden');
+
+        if (spec.kind === 'int') {
+          hexEl.textContent = intToHex(state.value, spec.bits);
+        } else if (spec.kind === 'bigint') {
+          const val = BigInt(state.value);
+          hexEl.textContent = (val < 0n ? '-0x' + (-val).toString(16).toUpperCase() : '0x' + val.toString(16).toUpperCase());
+        } else {
+          hexEl.textContent = float64ToBitsAndHex(Number(state.value)).hex + ' (IEEE 754)';
+        }
+      }
+
+      // キャリー通知
+      const carryNote = document.getElementById('carryNote');
+      if (state.carryOccurred) {
+        carryNote.classList.remove('hidden');
+        document.getElementById('carryNoteText').textContent =
+          state.status === 'precision_loss'
+            ? '仮数部53ビットの表現限界を超えたため、最下位ビットが切り捨てられました。'
+            : '境界ビットからの桁あふれ(キャリーアウト)または指数部飽和が発生しました。';
+      } else {
+        carryNote.classList.add('hidden');
+      }
+    }
+
+    function renderBitVisualizer() {
+      const spec = getCurrentTypeSpec();
+      const container = document.getElementById('bitVisualizerContainer');
+      const legend = document.getElementById('bitLegend');
+
+      if (state.crashed) {
+        container.innerHTML = `
+          <div class="py-6 text-center font-mono text-xs sm:text-sm text-rose-400">
+            [プロセス停止] 演算結果がハードウェアのオーバーフローフラグを立てたため、Swiftランタイムが即座にトラップしました。
+          </div>`;
+        legend.innerHTML = '';
+        return;
+      }
+
+      const bits = getCurrentBitArray();
+      const prevBits = state.prevBits;
+
+      // 凡例とレイアウト構築
+      if (spec.kind === 'float' || spec.kind === 'js_safe') {
+        legend.innerHTML = `
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500/40 border border-rose-400"></span>符号 (1b)</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500/40 border border-amber-400"></span>指数部 (11b)</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-cyan-500/40 border border-cyan-400"></span>仮数部 (52b)</span>
+        `;
+
+        // 64ビットを16ビット×4行またはニブル単位で見やすく表示
+        let html = '<div class="space-y-2">';
+        const sections = [
+          { title: '符号 (Sign) & 指数部 (Exponent: 11 bits)', start: 0, end: 12 },
+          { title: '仮数部 (Mantissa / Significand: 52 bits)', start: 12, end: 64 }
+        ];
+
+        sections.forEach(sec => {
+          html += `<div><div class="text-[10px] font-mono text-slate-400 mb-1">${sec.title}</div><div class="flex flex-wrap gap-1">`;
+          for (let i = sec.start; i < sec.end; i++) {
+            const b = bits[i];
+            const flipped = prevBits && prevBits[i] !== b;
+            let colorClass = '';
+            if (i === 0) {
+              colorClass = b === 1 ? 'bg-rose-500/30 border-rose-400 text-rose-200' : 'bg-rose-950/30 border-rose-800/50 text-slate-400';
+            } else if (i < 12) {
+              colorClass = b === 1 ? 'bg-amber-500/30 border-amber-400 text-amber-200' : 'bg-amber-950/20 border-amber-800/40 text-slate-400';
+            } else {
+              colorClass = b === 1 ? 'bg-cyan-500/25 border-cyan-400/70 text-cyan-200' : 'bg-slate-900 border-slate-800 text-slate-500';
+            }
+            const nibbleGap = (i > sec.start && i % 4 === 0) ? 'ml-1.5' : '';
+            html += `<div class="w-5 h-6 sm:w-6 sm:h-7 rounded flex items-center justify-center font-mono text-xs font-bold border ${colorClass} ${nibbleGap} ${flipped ? 'bit-flipped' : ''}" title="Bit ${63 - i}">${b}</div>`;
+          }
+          html += '</div></div>';
+        });
+        html += '</div>';
+        container.innerHTML = html;
+
+      } else {
+        // 整数 (8bit / 32bit / BigInt下位64bit)
+        legend.innerHTML = spec.signed
+          ? `<span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500/40 border border-rose-400"></span>符号ビット (MSB)</span>
+             <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-500/40 border border-indigo-400"></span>値ビット (1)</span>`
+          : `<span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-500/40 border border-indigo-400"></span>ビット = 1</span>
+             <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-800 border border-slate-700"></span>ビット = 0</span>`;
+
+        const total = bits.length;
+        let html = '';
+        if (spec.kind === 'bigint') {
+          html += `<div class="text-[10px] font-mono text-slate-400 mb-1.5">下位 64 ビット表示 (上位ビットは必要に応じて自動拡張)</div>`;
+        }
+        html += `<div class="flex flex-wrap gap-1.5">`;
+        for (let i = 0; i < total; i++) {
+          const b = bits[i];
+          const bitPos = total - 1 - i;
+          const isMSB = (i === 0 && spec.signed);
+          const flipped = prevBits && prevBits[i] !== b;
+          const nibbleGap = (i > 0 && i % 4 === 0) ? 'ml-1.5' : '';
+
+          let cellStyle = '';
+          if (isMSB) {
+            cellStyle = b === 1
+              ? 'bg-rose-500/35 border-rose-400 text-rose-100 shadow-sm shadow-rose-500/20'
+              : 'bg-rose-950/30 border-rose-800/60 text-slate-300';
+          } else {
+            cellStyle = b === 1
+              ? 'bg-indigo-500/35 border-indigo-400 text-indigo-100 shadow-sm shadow-indigo-500/20'
+              : 'bg-slate-900 border-slate-800 text-slate-500';
+          }
+
+          html += `
+            <div class="flex flex-col items-center ${nibbleGap}">
+              <div class="w-7 h-8 sm:w-8 sm:h-9 rounded-lg flex items-center justify-center font-mono text-sm font-bold border ${cellStyle} ${flipped ? 'bit-flipped' : ''}">
+                ${b}
+              </div>
+              <span class="text-[9px] font-mono text-slate-500 mt-0.5">${isMSB ? 'MSB' : bitPos}</span>
+            </div>`;
+        }
+        html += `</div>`;
+        container.innerHTML = html;
+      }
+    }
+
+    function renderCodeSnippet() {
+      const langConfig = CONFIG[state.lang];
+      const spec = getCurrentTypeSpec();
+      document.getElementById('codeFilename').textContent = langConfig.filename;
+
+      const codeEl = document.getElementById('codeBlock');
+      const consoleEl = document.getElementById('consoleOutput');
+      const valStr = formatValue(state.value, spec);
+
+      let code = '';
+      let output = '';
+
+      if (state.lang === 'go') {
+        if (spec.kind === 'int') {
+          code = `package main
+
+import "fmt"
+
+func main() {
+	var x ${spec.label.split(' ')[0]} = ${valStr}
+	// Goでは実行時の整数オーバーフローはパニックにならずラップアラウンドします
+	fmt.Printf("値: %d (16進: 0x%X, 2進: %0${spec.bits}b)\\n", x, uint${spec.bits}(x), uint${spec.bits}(x))
+}`;
+          output = `値: ${valStr} (16進: ${intToHex(state.value, spec.bits)}, 2進: ${intToBits(state.value, spec.bits).join('')})`;
+        } else {
+          code = `package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	var x float64 = ${Number.isFinite(Number(state.value)) ? valStr : (Number(state.value) > 0 ? 'math.Inf(1)' : 'math.Inf(-1)')}
+	fmt.Printf("値: %g (IsInf: %v)\\n", x, math.IsInf(x, 0))
+}`;
+          output = `値: ${valStr} (IsInf: ${!Number.isFinite(Number(state.value))})`;
+        }
+      }
+
+      else if (state.lang === 'swift') {
+        if (spec.kind === 'int') {
+          const opEx = state.swiftOpMode === 'standard' ? '+' : '&+';
+          const comment = state.swiftOpMode === 'standard'
+            ? '// 標準演算子 (+, -) は境界超過時に実行時クラッシュ(Trap)します'
+            : '// オーバーフロー演算子 (&+, &-) は2の補数でラップアラウンドします';
+          code = `import Foundation
+
+${comment}
+var x: ${spec.label} = ${state.crashed ? spec.max : valStr}
+${state.crashed ? `x = x ${opEx} 1 // 💥 Fatal error: arithmetic overflow` : `print("値: \\(x) (16進: 0x\\(String(UInt${spec.bits}(bitPattern: x), radix: 16).uppercased()))") // 演算子モード: ${opEx}`}`;
+
+          output = state.crashed
+            ? `Swift runtime failure: arithmetic overflow\nProcess finished with exit code 132 (SIGILL)`
+            : `値: ${valStr} (16進: ${intToHex(state.value, spec.bits)})`;
+        } else {
+          const swiftFloatLiteral = Number.isFinite(Number(state.value))
+            ? valStr
+            : (Number(state.value) > 0 ? 'Double.infinity' : '-Double.infinity');
+          code = `import Foundation
+
+var x: Double = ${swiftFloatLiteral}
+print("値: \\(x), isInfinite: \\(x.isInfinite)")`;
+          output = `値: ${Number.isFinite(Number(state.value)) ? valStr : (Number(state.value) > 0 ? 'inf' : '-inf')}, isInfinite: ${!Number.isFinite(Number(state.value))}`;
+        }
+      }
+
+      else if (state.lang === 'js') {
+        if (spec.kind === 'js_safe') {
+          code = `// JavaScriptのNumberはIEEE 754倍精度浮動小数点数 (53bit仮数部)
+let x = ${valStr};
+console.log("値:", x);
+console.log("安全整数範囲内か:", Number.isSafeInteger(x));
+// MAX_SAFE_INTEGER (9007199254740991) を超えると + 1 が反映されなくなります`;
+          output = `値: ${valStr}\n安全整数範囲内か: ${Number.isSafeInteger(Number(state.value))}`;
+        } else if (spec.kind === 'float') {
+          code = `let x = ${valStr};
+console.log("値:", x);
+console.log("有限数か (isFinite):", Number.isFinite(x));`;
+          output = `値: ${valStr}\n有限数か (isFinite): ${Number.isFinite(Number(state.value))}`;
+        } else {
+          code = `// BigIntは任意精度の整数型のためオーバーフローしません
+let x = ${valStr};
+console.log("値:", x);`;
+          output = `値: ${valStr}`;
+        }
+      }
+
+      codeEl.textContent = code;
+      consoleEl.textContent = output;
+    }
+
+    // =========================================================================
+    // 6. イベントリスナー設定
+    // =========================================================================
+
+    window.addEventListener('DOMContentLoaded', () => {
+      // 言語タブ切り替え
+      document.querySelectorAll('.lang-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          switchLanguage(btn.dataset.lang);
+        });
+      });
+
+      // Swift演算子モード切り替え
+      document.querySelectorAll('.swift-op-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nextMode = btn.dataset.opMode;
+          state.swiftOpMode = nextMode;
+          if (state.crashed) {
+            // クラッシュ中なら直前の有効値に自動復元して続行可能にする
+            const spec = getCurrentTypeSpec();
+            const restored = normalizeValueForSpec(state.lastValidValue, spec);
+            state.crashed = false;
+            state.status = 'normal';
+            state.value = restored;
+            state.prevBits = null;
+            state.lastOpText = `演算モード切替 (${nextMode === 'wrapping' ? '&+ / &-' : '+ / -'})`;
+            state.explanation = nextMode === 'wrapping'
+              ? `オーバーフロー演算子 (&+, &-) モードに切り替え、クラッシュ直前の値 (${restored}) に復元しました。続けて + 1 を実行するとラップアラウンドを確認できます。`
+              : `標準演算子 (+, -) モードに切り替え、値 (${restored}) に復元しました。`;
+          }
+          renderAll();
+        });
+      });
+
+      // ステップ演算ボタン (+1, -1, *2, /2)
+      document.querySelectorAll('.op-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.action;
+          if (act === 'add1') applyOperation('add', 1);
+          else if (act === 'sub1') applyOperation('sub', 1);
+          else if (act === 'mul2') applyOperation('mul', 2);
+          else if (act === 'div2') applyOperation('div', 2);
+        });
+      });
+
+      // カスタム加算/減算
+      document.getElementById('btnCustomAdd').addEventListener('click', () => {
+        const val = document.getElementById('customDeltaInput').value;
+        applyOperation('add', val);
+      });
+      document.getElementById('btnCustomSub').addEventListener('click', () => {
+        const val = document.getElementById('customDeltaInput').value;
+        applyOperation('sub', val);
+      });
+
+      // リセット & クラッシュ復旧
+      const handleReset = () => {
+        state.prevBits = null;
+        setPresetValue(getCurrentTypeSpec().initial, '初期値にリセット');
+      };
+      document.getElementById('btnReset').addEventListener('click', handleReset);
+      document.getElementById('btnRecoverCrash').addEventListener('click', handleReset);
+      document.getElementById('btnInlineReset').addEventListener('click', handleReset);
+
+      // コードコピー (iFrame安全な execCommand 使用)
+      document.getElementById('btnCopyCode').addEventListener('click', () => {
+        const text = document.getElementById('codeBlock').textContent;
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          const label = document.getElementById('copyBtnText');
+          label.textContent = 'コピー完了!';
+          setTimeout(() => { label.textContent = 'コードをコピー'; }, 1800);
+        } catch (e) {
+          console.error('Copy failed', e);
+        }
+        document.body.removeChild(textarea);
+      });
+
+      // 比較モーダル制御
+      const modal = document.getElementById('compareModal');
+      document.getElementById('btnCompareModal').addEventListener('click', () => {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      });
+      document.getElementById('btnCloseModal').addEventListener('click', () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      });
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+        }
+      });
+
+      // 初期レンダリング
+      setPresetValue(CONFIG.go.types.int8.initial, '初期状態');
+    });
+  </script>
+</body>
+</html>
